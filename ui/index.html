@@ -192,6 +192,15 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 [data-view="popup"] .only-main, [data-view="main"] .only-popup { display: none !important; }
 .ph { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 32px; }
 .ph .switch { --w: 74px; --h: 30px; --k: 22px; } .ph .switch .lbl { font-size: 15px; }
+.ph .right { display: flex; align-items: center; gap: 6px; }
+/* Auto switching: green while programs may switch the profile, like the "Auto switched" status. */
+.autosw { height: 36px; padding: 0 14px 0 11px; display: flex; align-items: center; gap: 7px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); color: var(--dim); font-size: 16.5px; font-weight: 600; transition: background .2s, color .2s, border-color .2s; }
+.autosw svg { width: 18px; height: 18px; flex: none; }
+.autosw[aria-pressed="true"] { color: #8fcaa4; border-color: color-mix(in srgb, #4f9a6c 45%, transparent); background: color-mix(in srgb, #4f9a6c 16%, var(--panel2)); }
+.autosw.hide { display: none; }
+.ph .autosw { width: 30px; height: 30px; padding: 0; justify-content: center; } .ph .autosw .al { display: none; } .ph .autosw svg { width: 16px; height: 16px; }
+.tile .auto-tag { position: absolute; bottom: 8px; right: 9px; z-index: 2; pointer-events: none; display: flex; align-items: center; gap: 5px; padding: 1px 8px 1px 7px; border-radius: 99px; font-size: 13px; font-weight: 600; color: #8fcaa4; background: color-mix(in srgb, #4f9a6c 24%, var(--panel)); }
+.tile .auto-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #5fae7e; }
 .ph .brand { font-size: 18.5px; } .ph .brand svg { width: 21px; height: 21px; }
 .pswitch { flex: 1; display: flex; align-items: center; justify-content: center; min-width: 0; color: var(--dim); font-size: 16.5px; }
 .pswitch span { max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
@@ -225,6 +234,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
     <div class="head-right">
       <div class="paused hide" data-paused role="status"><span class="dot"></span><span class="pt"></span></div>
       <div class="adjusted hide" data-adjusted><span>Adjusted by hand</span><button data-reset>Back to profile</button></div>
+      <button class="autosw hide" data-autosw aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg><span class="al">Auto</span></button>
       <button class="switch" data-power role="switch" aria-checked="true"><span class="knob"></span><span class="lbl">On</span></button>
       <button class="icon-btn" id="gear" aria-label="Shortcuts and options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>
     </div>
@@ -233,7 +243,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
   <div class="ph only-popup">
     <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#ffa857" transform="translate(0 -3)"><path d="M7 38a25 25 0 0 1 50 0z"/><rect x="7" y="44" width="50" height="5" rx="2.5" opacity=".65"/><rect x="15" y="53" width="34" height="5" rx="2.5" opacity=".35"/></g></svg>Ember</div>
     <div class="pswitch"><button id="pPrev" aria-label="Previous profile">‹</button><span id="pCur"></span><button id="pNext" aria-label="Next profile">›</button></div>
-    <button class="switch" data-power role="switch" aria-checked="true"><span class="knob"></span><span class="lbl">On</span></button>
+    <div class="right"><button class="autosw hide" data-autosw aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg><span class="al">Auto</span></button><button class="switch" data-power role="switch" aria-checked="true"><span class="knob"></span><span class="lbl">On</span></button></div>
   </div>
 
   <div class="tiles only-main" id="tiles" role="group" aria-label="Profiles"></div>
@@ -385,9 +395,17 @@ function applyState() {
   // The tray menu only has room for the word; the program name is in its tooltip.
   // The tray menu shows one status at a time: paused, then auto switched, then adjusted.
   const auto = rt.auto && !ex;
-  $("[data-auto]").forEach(e => { e.classList.toggle("hide", !auto); if (auto) e.title = "A program in front switched to " + (S.settings.profiles.find(p => p.id === rt.effective)?.name || "its profile"); });
-  $("[data-adjusted]").forEach(e => e.classList.toggle("hide", !adj || !!ex || (auto && !!e.closest(".pfoot"))));
-  renderAppsCount(); $(".drow[data-exe]").forEach(r => r.classList.toggle("on", isRunning(r.dataset.exe)));
+  $$("[data-auto]").forEach(e => { e.classList.toggle("hide", !auto); if (auto) e.title = "A program in front switched to " + (S.settings.profiles.find(p => p.id === rt.effective)?.name || "its profile"); });
+  $$("[data-adjusted]").forEach(e => e.classList.toggle("hide", !adj || !!ex || (auto && !!e.closest(".pfoot"))));
+  const anyApps = S.settings.profiles.some(p => p.apps?.length), aon = S.settings.autoSwitch !== false;
+  $$("[data-autosw]").forEach(e => {
+    e.classList.toggle("hide", !anyApps); e.setAttribute("aria-pressed", aon); $(".al", e).textContent = aon ? "Auto" : "Manual";
+    e.title = aon ? "Auto switching is on: programs in a profile's Apps list switch to it. Click for manual." : "Manual: the profile you pick stays, whatever program is in front. Click to switch automatically again.";
+  });
+  const shownP = S.settings.profiles.find(p => p.id === (rt.auto && !ex ? rt.effective : S.settings.active));
+  if (VIEW === "popup" && shownP) $("#pCur").textContent = shownP.name;   // the tray names the profile that is applied
+  $$(".tile[data-id]").forEach(t => { const on = rt.auto && !ex && t.dataset.id === rt.effective, tag = $(".auto-tag", t); if (on && !tag) t.insertAdjacentHTML("beforeend", '<span class="auto-tag" title="Switched to by a program in front">Auto</span>'); else if (!on && tag) tag.remove(); });
+  renderAppsCount(); $$(".drow[data-exe]").forEach(r => r.classList.toggle("on", isRunning(r.dataset.exe)));
   $$("[data-paused]").forEach(e => { e.classList.toggle("hide", !ex); if (ex) { $(".pt", e).textContent = e.closest(".pfoot") ? "Paused" : "Paused for " + pretty(ex); e.title = "Ember is off while " + ex + " runs"; } });
   $$("[data-power]").forEach(e => { e.setAttribute("aria-checked", on); $(".lbl", e).textContent = on ? "On" : "Off"; });
   $("#app").classList.toggle("off", !on);
@@ -869,6 +887,7 @@ $("#quitclose")?.addEventListener("click", () => { S.settings.quitOnClose = !S.s
 let toastT; function toast(t, info) { const el = $("#toast"); el.textContent = t; el.classList.toggle("info", !!info); el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), info ? 5200 : 3600); }
 
 /* ---------- wiring ---------- */
+$$("[data-autosw]").forEach(e => e.addEventListener("click", () => { S.settings.autoSwitch = S.settings.autoSwitch === false; queueSettings(); applyState(); }));
 $$("[data-power]").forEach(e => e.addEventListener("click", () => send({ t: "enabled", on: !S.settings.enabled })));
 $$("[data-reset]").forEach(e => e.addEventListener("click", () => send({ t: "resetOffset" })));
 $("#open")?.addEventListener("click", () => send({ t: "open" })); $("#quit")?.addEventListener("click", () => send({ t: "quit" }));

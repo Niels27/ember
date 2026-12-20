@@ -183,12 +183,18 @@ pub fn foreground_exe() -> Option<String> {
             return None;
         }
     }
-    exe_of_pid(pid)
+    // Games with anti-cheat often refuse OpenProcess even for this limited query; the snapshot still names them.
+    exe_of_pid(pid).or_else(|| processes().into_iter().find(|(p, _)| *p == pid).map(|(_, exe)| exe))
 }
 
 /// File names (lower case) of every running process.
 pub fn running_exes() -> std::collections::HashSet<String> {
-    let mut out = std::collections::HashSet::new();
+    processes().into_iter().map(|(_, exe)| exe).collect()
+}
+
+/// Process ids and file names (lower case) from a process snapshot, which needs no access to the processes themselves.
+fn processes() -> Vec<(u32, String)> {
+    let mut out = Vec::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(0x2, 0); // TH32CS_SNAPPROCESS
         if snap == -1 {
@@ -199,7 +205,7 @@ pub fn running_exes() -> std::collections::HashSet<String> {
         let mut more = Process32FirstW(snap, &mut e) != 0;
         while more {
             let len = e.exe.iter().position(|&c| c == 0).unwrap_or(e.exe.len());
-            out.insert(String::from_utf16_lossy(&e.exe[..len]).to_lowercase());
+            out.push((e.pid, String::from_utf16_lossy(&e.exe[..len]).to_lowercase()));
             more = Process32NextW(snap, &mut e) != 0;
         }
         CloseHandle(snap as *mut c_void);

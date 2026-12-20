@@ -120,7 +120,12 @@ fn webview(win: &Window, view: View, proxy: &EventLoopProxy<Ev>, ctx: &mut WebCo
 
 impl App {
     fn profile(&self) -> &schedule::Profile {
-        self.fg.as_ref().and_then(|id| self.s.profiles.iter().find(|p| &p.id == id)).unwrap_or_else(|| self.s.active_profile())
+        self.auto_id().and_then(|id| self.s.profiles.iter().find(|p| &p.id == id)).unwrap_or_else(|| self.s.active_profile())
+    }
+
+    /// The profile a program in front switched to, unless auto switching is off.
+    fn auto_id(&self) -> Option<&String> {
+        self.fg.as_ref().filter(|_| self.s.auto_switch)
     }
 
     /// Looks at the front window and the running programs; true when either changed what Ember should do.
@@ -217,7 +222,7 @@ impl App {
             "settings": with_settings.then_some(&self.s),
             "rt": { "offB": self.off_b, "offK": self.off_k, "b": b, "k": k, "sb": sb, "sk": sk,
                     "minute": sys::local_minutes(), "preview": self.preview, "effective": self.profile().id, "excluded": self.excluded,
-                    "auto": self.fg.as_ref().is_some_and(|id| *id != self.s.active), "running": self.apps_running },
+                    "auto": self.auto_id().is_some_and(|id| *id != self.s.active), "running": self.apps_running },
             "autostart": self.autostart,
             "errors": self.hk_errors,
             "notice": self.notice.take(),
@@ -514,7 +519,7 @@ fn main() {
         .with_resizable(false)
         .with_visible(false)
         .with_skip_taskbar(true)
-        .with_inner_size(LogicalSize::new(332.0 * ZOOM, 226.0 * ZOOM))
+        .with_inner_size(LogicalSize::new(365.0 * ZOOM, 226.0 * ZOOM))
         .build(&event_loop)
         .expect("could not create the tray popup");
     sys::style_window(popup_win.hwnd() as isize, INK_BGR, true);

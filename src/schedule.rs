@@ -90,6 +90,9 @@ pub struct Settings {
     pub active: String,
     #[serde(rename = "quitOnClose")]
     pub quit_on_close: bool,
+    /// Off means manual: profiles' Apps lists are kept but no longer switch anything.
+    #[serde(rename = "autoSwitch")]
+    pub auto_switch: bool,
     /// Programs (exe names, lower case) that turn Ember off while they run, mostly games.
     pub exclude: Vec<String>,
     pub hotkeys: BTreeMap<String, String>,
@@ -135,6 +138,7 @@ impl Default for Settings {
             enabled: true,
             active: "default".into(),
             quit_on_close: false,
+            auto_switch: true,
             exclude: vec![],
             hotkeys: default_hotkeys(),
             profiles: vec![profile("default", "Default", (100.0, 65.0), (6500.0, 3400.0), (1200.0, 90.0), (390.0, 90.0))],
@@ -257,7 +261,7 @@ mod tests {
 
     #[test]
     fn sanitize_repairs_bad_files() {
-        let mut s = Settings { active: "gone".into(), profiles: vec![], hotkeys: Default::default(), enabled: true, quit_on_close: false, exclude: vec![] };
+        let mut s = Settings { active: "gone".into(), profiles: vec![], hotkeys: Default::default(), enabled: true, quit_on_close: false, auto_switch: true, exclude: vec![] };
         s.sanitize();
         assert_eq!(s.active_profile().id, s.profiles[0].id);
         assert_eq!(s.hotkeys.len(), ACTIONS.len());
