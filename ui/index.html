@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember</title>
+<style>
+/* The host scales this page to 70%, so every size below is a design size, not a screen size. */
+@property --warm { syntax: '<color>'; inherits: true; initial-value: #ffb25a; }
+:root {
+  --ink: #131019; --panel: #1b1724; --panel2: #241f31; --line: rgba(255,235,215,.09);
+  --text: #f3ebe2; --dim: #b1a8b6; --faint: #8f8699; --amber: #ffb25a; --bad: #ff8a7a;
+  --warm: #ffb25a; --glow: .2;
+  --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --num: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --spring: cubic-bezier(.2, 1.35, .35, 1);
+  transition: --warm .9s ease;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--ink); color: var(--text); font: 17.5px/1.4 var(--ui); overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 6px; }
+h1, h2, h3, p { margin: 0; font-weight: 500; }
+.num { font-family: var(--num); font-variation-settings: "wght" 380, "wdth" 92; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+
+#app { position: relative; height: 100vh; overflow-y: auto; overflow-x: hidden; padding: 14px 20px 18px;
+  background:
+    radial-gradient(800px 420px at 10% -14%, color-mix(in srgb, var(--warm) calc(var(--glow) * 100%), transparent), transparent 70%),
+    radial-gradient(600px 400px at 100% 110%, color-mix(in srgb, var(--warm) 8%, transparent), transparent 70%),
+    var(--ink); }
+#app::-webkit-scrollbar { width: 10px; } #app::-webkit-scrollbar-thumb { background: rgba(255,255,255,.1); border-radius: 8px; border: 3px solid transparent; background-clip: content-box; }
+
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 40px; margin-bottom: 16px; }
+.brand { display: flex; align-items: center; gap: 8px; font-size: 20.5px; font-weight: 600; }
+.brand svg { width: 26px; height: 26px; }
+.head-right { display: flex; align-items: center; gap: 10px; }
+.icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; color: var(--dim); background: var(--panel2); border: 1px solid var(--line); transition: background .2s, color .2s; }
+.icon-btn:hover { background: rgba(255,255,255,.07); color: var(--text); }
+.icon-btn svg { width: 24px; height: 24px; }
+
+.switch { --w: 88px; --h: 36px; --k: 28px; position: relative; width: var(--w); height: var(--h); padding: 0; flex: none; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); color: var(--dim); transition: background .3s, color .3s; }
+.switch .knob { position: absolute; top: 3px; left: 3px; width: var(--k); height: var(--k); border-radius: 50%; background: #5a5268; transition: transform .45s var(--spring), background .3s; }
+.switch .lbl { position: absolute; top: 0; bottom: 0; left: calc(var(--k) + 8px); right: 8px; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 16.5px; }
+.switch[aria-checked="true"] { color: var(--text); background: color-mix(in srgb, var(--amber) 14%, var(--panel2)); }
+.switch[aria-checked="true"] .knob { background: var(--amber); transform: translateX(calc(var(--w) - var(--k) - 8px)); }
+.switch[aria-checked="true"] .lbl { left: 8px; right: calc(var(--k) + 8px); }
+
+.adjusted { display: flex; align-items: center; gap: 4px; padding: 3px 3px 3px 12px; border-radius: 99px; background: color-mix(in srgb, var(--amber) 14%, var(--panel2)); border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent); font-size: 16.5px; transition: opacity .3s, transform .45s var(--spring), max-width .45s ease; max-width: 340px; white-space: nowrap; overflow: hidden; }
+.adjusted.hide { opacity: 0; transform: translateY(-6px) scale(.96); max-width: 0; padding-left: 0; padding-right: 0; border-color: transparent; pointer-events: none; }
+.adjusted button { padding: 4px 11px; border-radius: 99px; background: var(--amber); color: #2a1a08; font-weight: 600; }
+.adjusted button:hover { filter: brightness(1.08); }
+
+.card { background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--line); border-radius: 16px; }
+
+/* profile tiles */
+.tiles { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.tile { position: relative; width: 170px; height: 94px; animation: pop .5s var(--spring) both; }
+.tile .face { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 1px; padding: 9px 12px; text-align: left; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; transition: transform .45s var(--spring), border-color .25s, box-shadow .35s, background .3s; }
+.tile:hover .face { transform: translateY(-2px); border-color: rgba(255,255,255,.18); }
+.tile .face:active { transform: scale(.97); }
+.tile svg.mini { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 30px; opacity: .6; transition: opacity .3s; pointer-events: none; }
+.tile .nm { position: relative; font-weight: 600; font-size: 17.5px; padding-right: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .meta { position: relative; font-size: 16px; color: var(--dim); }
+.tile .face[aria-pressed="true"] { transform: translateY(-2px); border-color: var(--tc); background: color-mix(in srgb, var(--tc) 10%, var(--panel)); box-shadow: 0 10px 20px -12px rgba(0,0,0,.7), inset 0 0 0 1px color-mix(in srgb, var(--tc) 55%, transparent); }
+.tile .face[aria-pressed="true"] svg.mini { opacity: .95; } .tile .face[aria-pressed="true"] .meta { color: var(--text); }
+.tile .trash { position: absolute; top: 6px; right: 6px; z-index: 2; height: 22px; min-width: 22px; padding: 0 5px; border-radius: 11px; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 16px; font-weight: 600; color: var(--dim); background: rgba(19,16,25,.7); opacity: 0; transform: scale(.8); pointer-events: none; transition: opacity .2s, transform .35s var(--spring), background .2s, color .2s; }
+.tile .trash svg { width: 13px; height: 13px; }
+.tile:hover .trash, .tile .trash:focus-visible, .tile .trash.arm { opacity: 1; transform: none; pointer-events: auto; }
+.tile .trash:hover { color: var(--text); background: rgba(255,255,255,.14); }
+.tile .trash.arm { background: #b3382d; color: #fff; padding: 0 8px; }
+.tile.one .trash { display: none; }
+.tile.add { width: 196px; animation: none; }
+.tile.add .face { align-items: center; justify-content: center; flex-direction: row; gap: 8px; border: 1.5px dashed rgba(255,255,255,.22); background: transparent; color: var(--dim); font-size: 16.5px; white-space: nowrap; }
+.tile.add .face:hover { color: var(--text); border-color: rgba(255,255,255,.45); }
+.tile.add svg { flex: none; width: 18px; height: 18px; transition: transform .45s var(--spring); } .tile.add .face:hover svg { transform: rotate(90deg); }
+@keyframes pop { from { opacity: 0; transform: scale(.9) translateY(6px); } }
+
+/* right-now controls */
+.now { display: grid; grid-template-columns: 1fr 1fr 250px; gap: 30px; padding: 18px 20px 16px; margin-bottom: 16px; align-items: end; }
+.ctl .row { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 0; }
+.ctl .name { color: var(--dim); font-size: 16.5px; }
+.ctl .val { font-size: 37px; line-height: 1.15; }
+.ctl .val small { font-family: var(--ui); font-size: 16.5px; color: var(--dim); margin-left: 6px; letter-spacing: 0; }
+.seg { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); height: 40px; padding: 3px; margin-bottom: 1px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); --i: 1; }
+.seg::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 3); border-radius: 99px; background: var(--amber); transform: translateX(calc(var(--i) * 100%)); transition: transform .45s var(--spring); }
+.seg button { position: relative; z-index: 1; font-size: 16.5px; white-space: nowrap; color: var(--dim); transition: color .25s; border-radius: 99px; }
+.seg button:hover { color: var(--text); } .seg button[aria-checked="true"] { color: #2a1a08; font-weight: 600; }
+
+.slider { position: relative; height: 28px; touch-action: none; cursor: pointer; --p: 0; }
+.slider .rail { position: absolute; left: 0; right: 0; top: 9px; height: 10px; border-radius: 8px; background: var(--rail, #2c2638); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); overflow: hidden; }
+.slider .fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(12px + (100% - 24px) * var(--p)); background: rgba(255,255,255,.0); }
+.slider .thumb { position: absolute; top: 2px; width: 24px; height: 24px; margin-left: -12px; left: calc(12px + (100% - 24px) * var(--p)); border-radius: 50%; background: #fff; border: 3px solid var(--ink); box-shadow: 0 0 0 1.5px rgba(255,255,255,.5), 0 4px 10px rgba(0,0,0,.45); transition: left .3s var(--spring), transform .2s var(--spring); }
+.slider:hover .thumb { transform: scale(1.1); } .slider.drag .thumb { transform: scale(1.2); }
+.slider.drag .thumb, .scrubbing .slider .thumb { transition: none; }
+
+/* schedule */
+.schedule { padding: 18px 18px 12px; }
+.sched-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.ctl.speed .row { margin-bottom: 10px; }
+.sched-head h2 { font-size: 23px; font-weight: 600; outline: none; border-radius: 6px; padding: 0 4px; margin-left: -4px; cursor: text; max-width: 380px; white-space: nowrap; overflow: hidden; }
+.sched-head h2:hover { background: rgba(255,255,255,.05); } .sched-head h2:focus { background: rgba(255,255,255,.08); user-select: text; -webkit-user-select: text; }
+.sched-head .sub { color: var(--faint); font-size: 16px; }
+.sched-tools { display: flex; gap: 8px; align-items: center; }
+.chip { height: 30px; padding: 0 12px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); color: var(--dim); font-size: 16.5px; display: flex; gap: 7px; align-items: center; transition: background .2s, color .2s, border-color .2s; }
+.chip:hover { color: var(--text); background: #2c2639; }
+.chip svg { width: 15px; height: 15px; }
+.chip.round { width: 30px; padding: 0; justify-content: center; }
+.chip[aria-pressed="true"] { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); background: color-mix(in srgb, var(--amber) 12%, var(--panel2)); }
+
+.chip.busy { color: var(--amber); pointer-events: none; }
+.chip.busy svg { animation: spin 1s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
+.chart { position: relative; margin-top: 2px; }
+.chip { height: 33px; padding: 0 13px; font-size: 18px; } .chip svg { width: 17px; height: 17px; } .chip.round { width: 33px; padding: 0; }
+.chip .cnt { font-weight: 600; } .chip .cnt:empty { display: none; }
+.namebox { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ico { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; color: var(--faint); transition: background .2s, color .2s, opacity .2s; flex: none; }
+.ico svg { width: 19px; height: 19px; } .ico:hover:not(:disabled) { background: rgba(255,255,255,.07); color: var(--text); } .ico:disabled { opacity: .35; cursor: default; }
+#undo { position: relative; touch-action: none; }
+.ico .ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke: var(--amber); stroke-width: 2.5; stroke-linecap: round; pointer-events: none; opacity: 0; }
+.ring circle { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .2s; }
+#undo.holding .ring { opacity: 1; } #undo.holding .ring circle { stroke-dashoffset: 0; transition: stroke-dashoffset 1.5s linear; }
+#undo.holding { color: var(--amber); }
+.holdtip { position: absolute; top: calc(100% + 6px); left: 50%; transform: translate(-50%, -3px); padding: 4px 10px; border-radius: 8px; background: #fff; color: #231a10; font-size: 15px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; z-index: 5; }
+#undo:not(:disabled):hover .holdtip, #undo:not(:disabled):focus-visible .holdtip { opacity: 1; transform: translate(-50%, 0); }
+.hist { display: flex; gap: 2px; margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--line); }
+.chart + .chart { margin-top: 22px; }
+.hit circle { cursor: move; }
+.arr { fill: none; stroke: rgba(255,255,255,.55); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; opacity: .5; transition: opacity .2s; }
+.lvlg:hover .arr, .lvlg:focus-within .arr { opacity: 1; }
+.dlg-wrap { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(8,6,14,.55); backdrop-filter: blur(3px); opacity: 0; transition: opacity .2s; }
+.dlg-wrap.in { opacity: 1; }
+.dlg { width: 440px; max-height: 86vh; display: flex; flex-direction: column; gap: 10px; padding: 18px 20px 16px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(0,0,0,.5); transform: translateY(16px) scale(.95); transition: transform .38s var(--spring); }
+.dlg-wrap.in .dlg { transform: none; }
+.dlg-h { display: flex; justify-content: space-between; align-items: center; } .dlg-h h3 { font-size: 21px; font-weight: 600; margin: 0; }
+.dlg-p { color: var(--dim); font-size: 16px; margin: 0; }
+.dlg-sec { color: var(--faint); font-size: 15px; margin-top: 6px; }
+.dlg-list { scrollbar-width: thin; scrollbar-color: #3a3348 transparent; overflow: auto; display: flex; flex-direction: column; gap: 4px; max-height: 190px; min-height: 0; }
+.drow { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border-radius: 10px; background: var(--panel2); font-size: 17px; }
+.drow .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .drow small { color: var(--faint); font-size: 14px; margin-left: 8px; }
+.drow button { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--dim); flex: none; } .drow button:hover { background: rgba(255,255,255,.1); color: var(--text); }
+.drow button svg { width: 17px; height: 17px; }
+.dlg-empty { color: var(--faint); font-size: 15px; padding: 4px 2px; }
+.dlg-f { display: flex; justify-content: flex-end; margin-top: 4px; }
+.chart .lv { position: absolute; left: 50%; transform: translateX(-50%); top: 0; display: grid; grid-template-columns: repeat(4, auto); column-gap: 8px; row-gap: 1px; font-size: 16.5px; line-height: 23px; }
+.chart .lv i { font-style: normal; color: var(--dim); } .chart .lv i:nth-of-type(even) { margin-left: 26px; }
+.chart .lv input { width: 106px; height: 23px; padding: 0 6px; margin-left: -6px; border: 0; border-radius: 6px; outline: none; background: none; color: var(--text); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; cursor: text; user-select: text; -webkit-user-select: text; transition: color .2s, background .15s; }
+.chart .lv input:hover { background: rgba(255,255,255,.08); } .chart .lv input:focus { background: rgba(255,255,255,.13); box-shadow: 0 0 0 1.5px var(--amber); } .chart .lv input.on { color: var(--amber); }
+.chart .ttl { position: absolute; left: 52px; top: 2px; font-size: 16px; color: var(--dim); pointer-events: none; }
+.chart svg { display: block; width: 100%; height: 244px; overflow: visible; touch-action: none; }
+.chart .tip { position: absolute; top: 0; transform: translate(-50%, 0); padding: 2px 8px; border-radius: 8px; background: #fff; color: #231a10; font-size: 16px; font-weight: 600; pointer-events: none; opacity: 0; transition: opacity .15s; white-space: nowrap; }
+.chart .tip.on { opacity: 1; }
+.axis text { fill: var(--faint); font-size: 16px; font-family: var(--ui); }
+.grid { stroke: rgba(255,255,255,.06); stroke-width: 1; }
+.curve { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.brk { fill: none; stroke: rgba(255,255,255,.35); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.lvl { fill: none; stroke: transparent; stroke-width: 30; cursor: ns-resize; outline: none; }
+.lvlhi { fill: none; stroke: #fff; stroke-width: 7; stroke-linecap: round; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.lvl:hover + .lvlhi, .lvl:focus-visible + .lvlhi, .lvlhi.on { opacity: .38; }
+.slope { fill: none; stroke: transparent; stroke-width: 24; cursor: ew-resize; }
+.hit { cursor: ew-resize; }
+.dot { fill: var(--ink); stroke: #fff; stroke-width: 2.5; transition: r .2s var(--spring); }
+.hit:hover .dot, .hit:focus-visible .dot, .hit.on .dot { r: 8.5; }
+.hit:focus-visible { outline: none; } .hit:focus-visible .dot { stroke: var(--amber); }
+.pill rect { fill: #fff; } .pill text { fill: #231a10; font-size: 16px; font-weight: 700; text-anchor: middle; font-family: var(--ui); }
+.pill { cursor: ns-resize; transition: transform .2s var(--spring); } .pill:hover, .pill.on { transform: scale(1.1); } .pill:focus-visible { outline: none; } .pill:focus-visible rect { stroke: var(--amber); stroke-width: 3; }
+.now-line { stroke: rgba(255,255,255,.45); stroke-width: 1.5; stroke-dasharray: 3 5; }
+.now-dot { fill: #fff; } .now-ring { fill: none; stroke: #fff; stroke-width: 1.5; transform-box: fill-box; transform-origin: center; animation: ring 2.4s ease-out infinite; }
+@keyframes ring { from { opacity: .8; transform: scale(.6); } to { opacity: 0; transform: scale(2.6); } }
+.hint { color: var(--faint); font-size: 16px; text-align: center; padding: 4px 0 2px; }
+.hint.live { color: var(--amber); }
+.off #chartB, .off #chartK { opacity: .45; transition: opacity .3s; }
+
+.scrim { position: fixed; inset: 0; background: rgba(8,6,12,.55); opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 5; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 380px; max-width: 100%; z-index: 6; background: #181420; border-left: 1px solid var(--line); padding: 18px 22px; overflow-y: auto; transform: translateX(104%); transition: transform .5s cubic-bezier(.2, .9, .25, 1); box-shadow: -30px 0 60px rgba(0,0,0,.4); }
+.open .scrim { opacity: 1; pointer-events: auto; } .open .drawer { transform: none; }
+.drawer h2 { font-size: 23px; font-weight: 600; } .drawer .lead { color: var(--dim); font-size: 16.5px; margin: 4px 0 14px; }
+.drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 16px 0 4px; }
+.dh { display: flex; justify-content: space-between; align-items: center; }
+.krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.krow .lab { font-size: 17.5px; } .krow .err { color: var(--bad); font-size: 16px; }
+.key { min-width: 150px; padding: 6px 12px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); font-size: 16.5px; text-align: center; transition: border-color .2s, background .2s; }
+.key:hover { border-color: rgba(255,255,255,.25); }
+.key.listen { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, var(--panel2)); color: var(--amber); animation: breathe 1.2s ease-in-out infinite; }
+.key.bad { border-color: var(--bad); } .key.none { color: var(--faint); }
+@keyframes breathe { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 25%, transparent); } }
+.toast { position: fixed; left: 50%; bottom: 16px; transform: translate(-50%, 30px); padding: 9px 15px; border-radius: 12px; background: #3a1f1f; border: 1px solid var(--bad); color: #ffd9d2; opacity: 0; pointer-events: none; transition: all .4s var(--spring); z-index: 9; max-width: 90%; }
+.toast.info { background: var(--panel2); border-color: color-mix(in srgb, var(--amber) 50%, transparent); color: var(--text); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* tray popup: a compact card with just the essentials */
+[data-view="popup"] #app { padding: 11px 16px 9px; display: flex; flex-direction: column; gap: 7px; overflow: hidden; border: 1px solid var(--line); }
+[data-view="popup"] .only-main, [data-view="main"] .only-popup { display: none !important; }
+.ph { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 32px; }
+.ph .switch { --w: 74px; --h: 30px; --k: 22px; } .ph .switch .lbl { font-size: 15px; }
+.ph .brand { font-size: 18.5px; } .ph .brand svg { width: 21px; height: 21px; }
+.pswitch { flex: 1; display: flex; align-items: center; justify-content: center; min-width: 0; color: var(--dim); font-size: 16.5px; }
+.pswitch span { max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.pswitch button { width: 22px; height: 22px; border-radius: 6px; font-size: 20.5px; line-height: 1; } .pswitch button:hover { background: rgba(255,255,255,.1); }
+.pc .row { display: flex; justify-content: space-between; align-items: baseline; }
+.pc .name { color: var(--dim); font-size: 16px; } .pc .val { font-size: 26px; line-height: 1.1; } .pc .val small { font-family: var(--ui); font-size: 16px; color: var(--dim); margin-left: 6px; }
+.pfoot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.pfoot > button { padding: 5px 14px; border-radius: 9px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); font-size: 16.5px; transition: background .2s, color .2s; } .pfoot > button:hover { background: rgba(255,255,255,.08); color: var(--text); }
+
+.pfoot .adjusted { padding: 2px; }
+/* Shown while a program on the exclude list runs: a muted red that sits with the amber and plum. */
+.paused { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 4px 12px 4px 10px; border-radius: 99px; background: color-mix(in srgb, #d8776e 15%, var(--panel2)); border: 1px solid color-mix(in srgb, #d8776e 40%, transparent); color: #eba79f; font-size: 15.5px; font-weight: 600; white-space: nowrap; }
+.paused .pt { overflow: hidden; text-overflow: ellipsis; }
+.paused .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #e07f75; }
+.paused.hide { display: none; }
+
+@media (max-width: 1000px) { .now { grid-template-columns: 1fr 1fr; } .now .speed { grid-column: 1 / -1; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="only-main">
+    <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#ffa857" transform="translate(0 -3)"><path d="M7 38a25 25 0 0 1 50 0z"/><rect x="7" y="44" width="50" height="5" rx="2.5" opacity=".65"/><rect x="15" y="53" width="34" height="5" rx="2.5" opacity=".35"/></g></svg>Ember</div>
+    <div class="head-right">
+      <div class="paused hide" data-paused role="status"><span class="dot"></span><span class="pt"></span></div>
+      <div class="adjusted hide" data-adjusted><span>Adjusted by hand</span><button data-reset>Back to profile</button></div>
+      <button class="switch" data-power role="switch" aria-checked="true"><span class="knob"></span><span class="lbl">On</span></button>
+      <button class="icon-btn" id="gear" aria-label="Shortcuts and options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></button>
+    </div>
+  </header>
+
+  <div class="ph only-popup">
+    <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#ffa857" transform="translate(0 -3)"><path d="M7 38a25 25 0 0 1 50 0z"/><rect x="7" y="44" width="50" height="5" rx="2.5" opacity=".65"/><rect x="15" y="53" width="34" height="5" rx="2.5" opacity=".35"/></g></svg>Ember</div>
+    <div class="pswitch"><button id="pPrev" aria-label="Previous profile">‹</button><span id="pCur"></span><button id="pNext" aria-label="Next profile">›</button></div>
+    <button class="switch" data-power role="switch" aria-checked="true"><span class="knob"></span><span class="lbl">On</span></button>
+  </div>
+
+  <div class="tiles only-main" id="tiles" role="group" aria-label="Profiles"></div>
+
+  <section class="card now only-main">
+    <div class="ctl"><div class="row"><span class="name">Brightness</span><span class="val num" data-bval>100%</span></div><div class="slider" data-bslider></div></div>
+    <div class="ctl"><div class="row"><span class="name">Temperature</span><span class="val num" data-kval>6500 K</span></div><div class="slider" data-kslider></div></div>
+    <div class="ctl speed"><div class="row"><span class="name">Fade</span></div>
+      <div class="seg" id="speed" role="radiogroup" aria-label="Fade speed" title="How quickly the screen changes when a profile, shortcut or slider moves it">
+        <button role="radio" data-s="slow">Gentle</button><button role="radio" data-s="normal">Standard</button><button role="radio" data-s="instant">Instant</button>
+      </div></div>
+  </section>
+
+  <div class="only-popup pc"><div class="row"><span class="name">Brightness</span><span class="val num" data-bval>100%</span></div><div class="slider" data-bslider></div></div>
+  <div class="only-popup pc"><div class="row"><span class="name">Temperature</span><span class="val num" data-kval>6500 K</span></div><div class="slider" data-kslider></div></div>
+  <div class="pfoot only-popup"><button class="open-btn" id="open">Open</button><div class="paused hide" data-paused role="status"><span class="dot"></span><span class="pt"></span></div><div class="adjusted hide" data-adjusted><button data-reset>Back to profile</button></div><button id="quit">Quit</button></div>
+
+  <section class="card schedule only-main" id="schedule">
+    <div class="sched-head">
+      <div class="namebox"><h2 id="pname" contenteditable="plaintext-only" spellcheck="false" aria-label="Profile name. Click to rename."></h2>
+        <button class="ico" id="rename" aria-label="Rename profile" title="Rename"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>
+        <span class="hist"><button class="ico" id="undo" aria-label="Undo. Hold to undo all." disabled><svg class="ring" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" pathLength="1"/></svg><span class="holdtip" aria-hidden="true">Hold to undo all</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button class="ico" id="redo" aria-label="Redo" title="Redo (Ctrl+Y)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span></div>
+      <div class="sched-tools">
+        <button class="chip" id="smart" title="Set the fades from your local sunset, the season and where you are"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Auto set</span></button>
+        <button class="chip" id="apps" title="Use this profile while certain programs are in front"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg><span>Apps</span><b class="cnt"></b></button>
+        <button class="chip round" id="link" aria-pressed="true" aria-label="Use the same times for brightness and color temperature" title="Same times for brightness and color temperature"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
+      </div>
+    </div>
+    <div class="chart" id="chartB"><span class="ttl">Brightness</span><div class="lv"></div><div class="tip"></div></div>
+    <div class="chart" id="chartK"><span class="ttl">Temperature</span><div class="lv"></div><div class="tip"></div></div>
+  </section>
+
+  <div class="scrim only-main" id="scrim"></div>
+  <aside class="drawer only-main" id="drawer" aria-label="Shortcuts and options">
+    <div class="dh"><h2>Shortcuts</h2><button class="icon-btn" id="closeDrawer" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p class="lead" title="Backspace clears a shortcut, Esc cancels. Shortcuts work in every app.">Click a shortcut, then press its new keys.</p>
+    <div id="keys"></div>
+    <h3>System</h3>
+    <div class="krow"><span class="lab">Start with Windows<br><span style="color:var(--faint);font-size:14px">Runs quietly in the tray</span></span><button class="switch" id="auto" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
+    <div class="krow"><span class="lab">Close button quits<br><span style="color:var(--faint);font-size:14px">Off keeps Ember running in the tray</span></span><button class="switch" id="quitclose" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
+    <div class="krow"><span class="lab">Exclude programs<br><span style="color:var(--faint);font-size:14px">Ember pauses while they run</span></span><button class="chip" id="excl"><span>Choose</span></button></div>
+  </aside>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+const VIEW = window.VIEW || new URLSearchParams(location.search).get("view") || "main";
+document.documentElement.dataset.view = VIEW;
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const B = { min: 10, max: 100 }, K = { min: 1900, max: 6500 };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const rel = t => (((t - 720) % 1440) + 1440) % 1440;       // minutes since noon: night sits in the middle of the chart
+const unrel = r => (r + 720) % 1440;
+const pad2 = n => String(n).padStart(2, "0");
+const fmtRange = (start, dur) => fmtT(start) + "\u200a-\u200a" + fmtT(start + dur);
+const fmtT = m => { m = Math.round(((m % 1440) + 1440) % 1440); return pad2(Math.floor(m / 60)) + ":" + pad2(m % 60); };
+const fmtB = v => Math.round(v) + "%", fmtK = v => Math.round(v / 10) * 10 + " K";
+const kName = k => k < 2300 ? "Candle" : k < 3000 ? "Incandescent" : k < 4000 ? "Warm white" : k < 5200 ? "Neutral" : k < 6200 ? "Daylight" : "Cool daylight";
+
+/* Same maths as the engine, so the swatches match what lands on screen. */
+function kRGB(k) {
+  const raw = kk => { const t = clamp(kk, 1000, 10000) / 100;
+    const r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
+    const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+    const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+    return [r, g, b].map(c => clamp(c, 0, 255)); };
+  const c = raw(k), w = raw(6500);
+  return c.map((v, i) => Math.round(255 * Math.min(1, v / w[i])));
+}
+const kCss = k => "rgb(" + kRGB(k).join(",") + ")";
+
+/* A channel in the chart domain: times counted from noon so fades that cross midnight stay in order. */
+const toV = c => ({ day: c.day, night: c.night, e0: rel(c.eveStart), eD: c.eveDur, m0: rel(c.morStart), mD: c.morDur });
+const fromV = v => ({ day: v.day, night: v.night, eveStart: unrel(Math.round(v.e0)), eveDur: Math.round(v.eD), morStart: unrel(Math.round(v.m0)), morDur: Math.round(v.mD) });
+function valAt(v, t) {
+  if (t < v.e0) return v.day;
+  if (t < v.e0 + v.eD) return lerp(v.day, v.night, ease((t - v.e0) / v.eD));
+  if (t < v.m0) return v.night;
+  if (t < v.m0 + v.mD) return lerp(v.night, v.day, ease((t - v.m0) / v.mD));
+  return v.day;
+}
+
+/* ---------- link to the engine ---------- */
+let S = { settings: null, rt: { b: 100, k: 6500, sb: 100, sk: 6500, offB: 0, offK: 0, minute: 720, preview: null }, autostart: false, errors: [] };
+const send = m => window.ipc ? window.ipc.postMessage(JSON.stringify(m)) : mock(m);
+let lastEdit = -1e9, lastTouch = -1e9, sendQueued = false;
+const queueSettings = () => { lastEdit = performance.now(); if (sendQueued) return; sendQueued = true; requestAnimationFrame(() => { sendQueued = false; send({ t: "settings", v: S.settings }); }); };
+const profile = () => S.settings.profiles.find(p => p.id === S.settings.active) || S.settings.profiles[0];
+
+/* ---------- undo / redo: kept per profile for this session ---------- */
+const HIST = {};
+const histOf = id => HIST[id] || (HIST[id] = { u: [], r: [] });
+function snap(j) {
+  const p = profile(), h = histOf(p.id); j = j || JSON.stringify(p);
+  if (h.u[h.u.length - 1] === j) return;
+  h.u.push(j); if (h.u.length > 60) h.u.splice(1, 1);   // keep the oldest: "undo all" returns to it
+  h.r.length = 0; renderHist();
+}
+function stepHist(dir, all) {
+  const p = profile(), h = histOf(p.id), from = dir < 0 ? h.u : h.r, to = dir < 0 ? h.r : h.u;
+  if (!from.length) return;
+  let cur = JSON.stringify(p);
+  do { to.push(cur); cur = from.pop(); } while (all && from.length);
+  const q = JSON.parse(cur); S.settings.profiles[S.settings.profiles.indexOf(p)] = q;
+  queueSettings(); renderHeader(); renderTiles(); tweenTo(q);
+}
+function renderHist() { const h = histOf(profile().id); $("#undo").disabled = !h.u.length; $("#redo").disabled = !h.r.length; }
+const linkBak = {};   // profile id -> the temperature times from before "same times" was switched on
+
+/* ---------- sliders ---------- */
+function Slider(el, { min, max, step, fmt, label, onInput, rail }) {
+  el.innerHTML = '<div class="rail"><div class="fill"></div></div><div class="thumb"></div>';
+  el.tabIndex = 0; el.setAttribute("role", "slider"); el.setAttribute("aria-label", label);
+  el.setAttribute("aria-valuemin", min); el.setAttribute("aria-valuemax", max);
+  if (rail) el.style.setProperty("--rail", rail);
+  let v = min, drag = false, raf = 0, pending = null;
+  const paint = () => { el.style.setProperty("--p", (v - min) / (max - min)); el.setAttribute("aria-valuenow", Math.round(v)); el.setAttribute("aria-valuetext", fmt(v)); };
+  // Messages to the engine go out once per frame, so a fast drag can't flood it.
+  const emit = nv => { pending = nv; lastTouch = performance.now(); if (!raf) raf = requestAnimationFrame(() => { raf = 0; onInput(pending); }); };
+  const set = (nv, go) => { v = clamp(Math.round(nv / step) * step, min, max); paint(); if (go) emit(v); };
+  const at = e => { const r = el.getBoundingClientRect(); return min + clamp((e.clientX - r.left - 12) / (r.width - 24), 0, 1) * (max - min); };
+  el.addEventListener("pointerdown", e => { drag = true; el.setPointerCapture(e.pointerId); el.classList.add("drag"); set(at(e), true); });
+  el.addEventListener("pointermove", e => { if (drag) set(at(e), true); });
+  const end = () => { drag = false; el.classList.remove("drag"); };
+  el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+  el.addEventListener("wheel", e => { e.preventDefault(); set(v + (e.deltaY < 0 ? 1 : -1) * (max - min) / 40, true); }, { passive: false });
+  el.addEventListener("keydown", e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); set(v + d * (e.shiftKey ? 5 : 1) * (max - min) / 50, true); } });
+  paint();
+  return { sync(nv) { if (!drag && performance.now() - lastTouch > 700) { v = nv; paint(); } } };
+}
+const bSliders = [], kSliders = [];
+const kRail = "linear-gradient(90deg," + [1900, 2400, 3000, 3700, 4500, 5400, 6500].map(kCss).join(",") + ")";
+$$("[data-bslider]").forEach(el => bSliders.push(Slider(el, { min: B.min, max: B.max, step: 1, fmt: fmtB, label: "Brightness", rail: "linear-gradient(90deg,#2a2433,#fff3e0)", onInput: b => send({ t: "nudge", b }) })));
+$$("[data-kslider]").forEach(el => kSliders.push(Slider(el, { min: K.min, max: K.max, step: 25, fmt: fmtK, label: "Temperature", rail: kRail, onInput: k => send({ t: "nudge", k }) })));
+
+/* ---------- live state ---------- */
+function applyState() {
+  const { rt } = S, on = S.settings.enabled;
+  document.documentElement.style.setProperty("--warm", kCss(rt.k));
+  document.documentElement.style.setProperty("--glow", (.1 + .14 * (rt.b - B.min) / (B.max - B.min)).toFixed(3));
+  $$("[data-bval]").forEach(e => e.textContent = fmtB(rt.b));
+  $$("[data-kval]").forEach(e => { e.innerHTML = fmtK(rt.k); e.title = VIEW === "main" ? kName(rt.k) : ""; });
+  bSliders.forEach(s => s.sync(rt.b)); kSliders.forEach(s => s.sync(rt.k));
+  const adj = Math.abs(rt.offB) > .5 || Math.abs(rt.offK) > 10;
+  const ex = rt.excluded;   // the excluded program that is running, or null
+  // The tray menu only has room for the word; the program name is in its tooltip.
+  $$("[data-adjusted]").forEach(e => e.classList.toggle("hide", !adj || !!ex));
+  $$("[data-paused]").forEach(e => { e.classList.toggle("hide", !ex); if (ex) { $(".pt", e).textContent = e.closest(".pfoot") ? "Paused" : "Paused for " + pretty(ex); e.title = "Ember is off while " + ex + " runs"; } });
+  $$("[data-power]").forEach(e => { e.setAttribute("aria-checked", on); $(".lbl", e).textContent = on ? "On" : "Off"; });
+  $("#app").classList.toggle("off", !on);
+  if (VIEW === "main") {
+    if (!drag && !scrubbing) renderCharts();
+  }
+}
+
+/* ---------- profiles ---------- */
+function miniSvg(p) {
+  const v = toV(p.b), w = toV(p.k), n = 48, W = 170, H = 30, pts = [], stops = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n * 1440, y = H - 3 - (valAt(v, t) - B.min) / (B.max - B.min) * (H - 8);
+    pts.push((i / n * W).toFixed(1) + "," + y.toFixed(1));
+    stops.push('<stop offset="' + (i / n).toFixed(3) + '" stop-color="' + kCss(valAt(w, t)) + '"/>');
+  }
+  const id = "m" + p.id.replace(/\W/g, "");
+  return '<svg class="mini" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none"><defs><linearGradient id="' + id + '">' + stops.join("") + '</linearGradient></defs><path d="M0,' + H + " L" + pts.join(" L") + " L" + W + "," + H + 'Z" fill="url(#' + id + ')" fill-opacity=".28"/><path d="M' + pts.join(" L") + '" fill="none" stroke="url(#' + id + ')" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>';
+}
+const nightColor = p => kCss(p.k.night);
+const TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+function renderTiles() {
+  const act = profile().id, many = S.settings.profiles.length > 1;
+  if (VIEW === "main") {
+    const box = $("#tiles"), have = new Map($$(".tile[data-id]", box).map(t => [t.dataset.id, t]));
+    const keep = new Set(S.settings.profiles.map(p => p.id));
+    have.forEach((el, id) => { if (!keep.has(id)) el.remove(); });
+    let i = 0;
+    for (const p of S.settings.profiles) {
+      let el = have.get(p.id);
+      if (!el) {
+        el = document.createElement("div"); el.className = "tile"; el.dataset.id = p.id;
+        el.innerHTML = '<button class="face"></button><button class="trash" aria-label="Delete profile">' + TRASH + "</button>";
+        $(".face", el).addEventListener("click", () => activate(p.id));
+        wireTrash(el, p.id);
+      }
+      const sig = JSON.stringify([p.name, p.b, p.k]);
+      if (el._sig !== sig) { el._sig = sig; $(".face", el).innerHTML = miniSvg(p) + '<span class="nm"></span><span class="meta">' + fmtRange(p.b.eveStart, p.b.eveDur) + "</span>"; $(".nm", el).textContent = p.name; }
+      el.style.setProperty("--tc", nightColor(p)); el.classList.toggle("one", !many);
+      $(".face", el).setAttribute("aria-pressed", p.id === act);
+      if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);   // only move out-of-place tiles so entrance animations don't replay
+      i++;
+    }
+    let add = $(".tile.add", box);
+    if (!add) { add = document.createElement("div"); add.className = "tile add"; add.innerHTML = '<button class="face"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New from this one</button>'; $(".face", add).addEventListener("click", addProfile); }
+    box.appendChild(add);
+  } else {
+    $("#pCur").textContent = profile().name;
+    $("#pPrev").style.visibility = $("#pNext").style.visibility = many ? "" : "hidden";
+  }
+}
+function wireTrash(el, id) {
+  const t = $(".trash", el); let timer;
+  const disarm = () => { clearTimeout(timer); t.classList.remove("arm"); t.innerHTML = TRASH; };
+  t.addEventListener("click", () => {
+    if (!t.classList.contains("arm")) { t.classList.add("arm"); t.innerHTML = TRASH + "Delete?"; timer = setTimeout(disarm, 3000); return; }
+    disarm(); removeProfile(id);
+  });
+  el.addEventListener("mouseleave", disarm);
+}
+function removeProfile(id) {
+  const ps = S.settings.profiles; if (ps.length < 2) return;
+  const i = ps.findIndex(p => p.id === id), wasActive = ps[i].id === S.settings.active;
+  ps.splice(i, 1);
+  if (wasActive) { S.settings.active = ps[Math.max(0, i - 1)].id; send({ t: "activate", id: S.settings.active }); tweenTo(profile()); }
+  queueSettings(); renderTiles(); renderHeader();
+}
+function activate(id) {
+  if (id === S.settings.active) return;
+  S.settings.active = id; lastEdit = performance.now();
+  send({ t: "activate", id }); renderTiles(); renderHeader(); tweenTo(profile());
+}
+/* Names stay unique: a clash becomes "Name (2)", "Name (3)", and so on. */
+function uniqueName(name, selfId) {
+  const taken = new Set(S.settings.profiles.filter(p => p.id !== selfId).map(p => p.name.toLowerCase()));
+  const base = name.replace(/ \(\d+\)$/, ""); let out = name, n = 2;
+  while (taken.has(out.toLowerCase())) out = base + " (" + n++ + ")";
+  return out;
+}
+function addProfile() {
+  const src = profile(), id = "p" + Date.now().toString(36);
+  const copy = JSON.parse(JSON.stringify(src)); copy.id = id; copy.name = uniqueName("New profile", id);
+  const i = S.settings.profiles.indexOf(src); S.settings.profiles.splice(i + 1, 0, copy); S.settings.active = id;
+  queueSettings(); send({ t: "activate", id }); renderTiles(); renderHeader();
+  setTimeout(() => { const n = $("#pname"); n.focus(); document.getSelection().selectAllChildren(n); }, 60);
+}
+function renderHeader() {
+  const p = profile(), n = $("#pname");
+  if (document.activeElement !== n) n.textContent = p.name;
+  $("#link").setAttribute("aria-pressed", p.linked);
+  const na = (p.apps || []).length; $("#apps").setAttribute("aria-pressed", na > 0); $("#apps .cnt").textContent = na || "";
+  renderHist();
+  const sp = p.speed || "normal", seg = $("#speed");
+  $$("button", seg).forEach((b, i) => { const on = b.dataset.s === sp; b.setAttribute("aria-checked", on); if (on) seg.style.setProperty("--i", i); });
+}
+$$("#speed button").forEach(b => b.addEventListener("click", () => { snap(); profile().speed = b.dataset.s; queueSettings(); renderHeader(); }));
+$("#pname")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } if (e.key === "Escape") { e.target.textContent = profile().name; e.target.blur(); } });
+$("#pname")?.addEventListener("blur", e => { const t = e.target.textContent.trim().slice(0, 24); if (t && t !== profile().name) { snap(); profile().name = uniqueName(t, profile().id); queueSettings(); renderTiles(); } e.target.textContent = profile().name; });
+$("#rename")?.addEventListener("click", () => { const n = $("#pname"); n.focus(); document.getSelection().selectAllChildren(n); });
+{ // A click undoes one step; holding for 1.5 s undoes everything.
+  const u = $("#undo"); let timer = 0, held = false;
+  const stop = () => { clearTimeout(timer); u.classList.remove("holding"); };
+  u.addEventListener("pointerdown", e => { if (e.button) return; held = false; u.classList.add("holding"); timer = setTimeout(() => { held = true; stop(); stepHist(-1, true); }, 1500); });
+  for (const t of ["pointerup", "pointerleave", "pointercancel"]) u.addEventListener(t, stop);
+  u.addEventListener("click", e => { if (!(held && e.detail)) stepHist(-1); });
+} $("#redo")?.addEventListener("click", () => stepHist(1));
+document.addEventListener("keydown", e => {
+  if (VIEW !== "main" || !(e.ctrlKey || e.metaKey) || e.target.isContentEditable || e.target.matches?.("input") || dlg) return;
+  const k = e.key.toLowerCase();
+  if (k === "z" || k === "y") { e.preventDefault(); stepHist(k === "y" || e.shiftKey ? 1 : -1); }
+});
+const TIMES = ["eveStart", "eveDur", "morStart", "morDur"];
+$("#link")?.addEventListener("click", () => {
+  snap(); const p = profile(); p.linked = !p.linked;
+  if (p.linked) { linkBak[p.id] = Object.fromEntries(TIMES.map(t => [t, p.k[t]])); for (const t of TIMES) p.k[t] = p.b[t]; }
+  else if (linkBak[p.id]) { Object.assign(p.k, linkBak[p.id]); delete linkBak[p.id]; }
+  p.k = { ...p.k }; queueSettings(); renderHeader(); syncV(); renderCharts(); });
+$("#pPrev")?.addEventListener("click", () => stepProfile(-1)); $("#pNext")?.addEventListener("click", () => stepProfile(1));
+function stepProfile(d) { const ps = S.settings.profiles, i = ps.findIndex(p => p.id === S.settings.active); send({ t: "activate", id: ps[(i + d + ps.length) % ps.length].id }); }
+
+/* ---------- smart set: fades from sunset, season and latitude ---------- */
+const TZ_LAT = { Amsterdam: 52, Berlin: 52, London: 51.5, Paris: 49, Madrid: 40, Rome: 42, Stockholm: 59, Helsinki: 60, Oslo: 60, Moscow: 56, Istanbul: 41, Athens: 38, Lisbon: 39, Dublin: 53, Warsaw: 52, Vienna: 48, Zurich: 47, Brussels: 51,
+  New_York: 41, Chicago: 42, Denver: 40, Los_Angeles: 34, Toronto: 44, Vancouver: 49, Mexico_City: 19, Sao_Paulo: -23, Buenos_Aires: -35, Santiago: -33, Bogota: 5, Tokyo: 36, Seoul: 37, Shanghai: 31, Hong_Kong: 22, Kolkata: 23, Dubai: 25, Singapore: 1, Bangkok: 14, Jakarta: -6,
+  Sydney: -34, Melbourne: -38, Perth: -32, Auckland: -37, Johannesburg: -26, Cairo: 30, Lagos: 6, Nairobi: -1 };
+const REGION_LAT = { Europe: 50, America: 38, Asia: 30, Africa: 5, Australia: -30, Pacific: -15, Atlantic: 40, Indian: -10, Antarctica: -70 };
+function guessLocation() {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "", [region, city = ""] = tz.split("/");
+  const jan = new Date(new Date().getFullYear(), 0, 1).getTimezoneOffset(), jul = new Date(new Date().getFullYear(), 6, 1).getTimezoneOffset();
+  return { lat: TZ_LAT[city] ?? REGION_LAT[region] ?? 45, lon: -Math.max(jan, jul) / 4, exact: false };   // longitude of the zone's own meridian
+}
+function locate() {
+  return new Promise(res => {
+    if (!navigator.geolocation) return res(guessLocation());
+    setTimeout(() => res(guessLocation()), 6000);   // the API's own timeout doesn't run while a permission prompt is open
+    navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lon: p.coords.longitude, exact: true }), () => res(guessLocation()), { timeout: 7000, maximumAge: 6e5 });
+  });
+}
+/* Standard sunrise equation. Long, bright summer evenings get a gentler night (about 80%, 3400 K); short winter days a stronger one (about 60%, 2800 K). */
+function smartSchedule(lat, lon, date) {
+  const rad = Math.PI / 180, N = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 864e5);
+  const decl = 23.44 * Math.sin(2 * Math.PI * (284 + N) / 365) * rad;
+  const half = Math.acos(clamp(-Math.tan(lat * rad) * Math.tan(decl), -1, 1)) / rad / 15;   // hours from solar noon to sunset
+  const b = 2 * Math.PI * (N - 81) / 364, eot = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b);   // minutes
+  const y = date.getFullYear(), std = Math.max(new Date(y, 0, 1).getTimezoneOffset(), new Date(y, 6, 1).getTimezoneOffset());
+  const dst = (std - date.getTimezoneOffset()) / 60;
+  const noon = 12 - eot / 60 + (-std / 4 - lon) / 15 + dst, sunrise = (noon - half) * 60, sunset = (noon + half) * 60;
+  const dark = clamp((16 - 2 * half) / 8, 0, 1);   // 0 = long summer days, 1 = short winter days
+  const r5 = x => Math.round(x / 5) * 5;
+  const times = { eveStart: clamp(r5(sunset - 45), 16 * 60 + 30, 22 * 60), eveDur: r5(lerp(150, 120, dark)), morStart: clamp(r5(sunrise - 30), 5 * 60, 7 * 60), morDur: 60 };
+  return { sunset, b: { day: 100, night: r5(lerp(80, 60, dark)), ...times }, k: { day: 6500, night: Math.round(lerp(3400, 2800, dark) / 100) * 100, ...times } };
+}
+$("#smart")?.addEventListener("click", async e => {
+  const btn = e.currentTarget, label = $("span", btn); btn.classList.add("busy"); label.textContent = "Locating…";
+  const loc = await locate(), r = smartSchedule(loc.lat, loc.lon, new Date());
+  btn.classList.remove("busy"); label.textContent = "Auto set";
+  snap(); const p = profile(); p.b = r.b; p.k = r.k; p.linked = true; delete linkBak[p.id];
+  queueSettings(); renderHeader(); renderTiles(); tweenTo(p);
+  toast("Sunset is around " + fmtT(r.sunset) + " " + (loc.exact ? "at your location" : "(estimated from your time zone)") + ". Fades set to match.", true);
+});
+
+/* ---------- charts ---------- */
+const chartCfg = {
+  b: { el: "#chartB", min: B.min, max: B.max, step: 1, fmt: fmtB, ticks: [10, 55, 100], line: "#ffe2b0", area: ["rgba(255,205,130,.34)", "rgba(255,205,130,0)"] },
+  k: { el: "#chartK", min: K.min, max: K.max, step: 50, fmt: fmtK, ticks: [1900, 4200, 6500], line: null, area: ["rgba(255,255,255,.16)", "rgba(255,255,255,0)"] },
+};
+const NIGHT_MIN = 45;   // minutes; keeps the dark band wide enough to grab
+const lvlOf = h => ({ e0: "day", m1: "day", day: "day", e1: "night", m0: "night", night: "night" })[h];
+const PAD = { l: 52, r: 22, t: 70, b: 28 }, H = 244;
+let V = null, tweenRaf = 0, drag = null, scrubbing = false, previewRaf = 0;
+const syncV = () => { const p = profile(); V = { b: toV(p.b), k: toV(p.k) }; };
+function tweenTo(p) {
+  const from = JSON.parse(JSON.stringify(V || { b: toV(p.b), k: toV(p.k) })), to = { b: toV(p.b), k: toV(p.k) };
+  const t0 = performance.now(), D = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 520;
+  cancelAnimationFrame(tweenRaf);
+  const step = now => {
+    const t = clamp((now - t0) / D, 0, 1), e = 1 - Math.pow(1 - t, 3);
+    V = { b: {}, k: {} };
+    for (const ch of ["b", "k"]) for (const f in to[ch]) V[ch][f] = lerp(from[ch][f], to[ch][f], e);
+    renderCharts();
+    if (t < 1) tweenRaf = requestAnimationFrame(step); else { tweenRaf = 0; syncV(); }
+  };
+  tweenRaf = requestAnimationFrame(step);
+}
+/* ---------- typing in the values above a graph ---------- */
+const CELLS = [["max", "Max"], ["min", "Min"], ["in", "Fade in"], ["out", "Fade out"]];
+const flip = l => l === "day" ? "night" : "day", topLevel = v => v.day >= v.night ? "day" : "night";
+/* Finds clock times in free text: 16:30, 16.30, 1630, 930 or 16. Returns minutes, or null when one is impossible. */
+function parseTimes(text) {
+  const out = [...text.matchAll(/(\d{1,2})[:.h](\d{2})|(\d{1,2})(\d{2})(?!\d)|(\d{1,2})/g)].map(m => [+(m[1] ?? m[3] ?? m[5]), +(m[2] ?? m[4] ?? 0)]);
+  return out.every(([h, m]) => h <= 24 && m < 60) ? out.map(([h, m]) => (h * 60 + m) % 1440) : null;
+}
+/* Applies typed text to a copy of channel v. Returns the new channel, or a string that says why it can't. */
+function applyTyped(cfg, v, id, text) {
+  const n = { ...v };
+  if (id === "max" || id === "min") {
+    const digits = cfg === chartCfg.k ? text.replace(/[.,\s]/g, "") : text.replace(",", "."), num = parseFloat(digits);
+    if (!isFinite(num)) return "Type a number, like " + cfg.fmt(v.day) + ".";
+    const l = id === "max" ? topLevel(v) : flip(topLevel(v)), val = clamp(Math.round(num), cfg.min, cfg.max);
+    if (id === "max" ? val < v[flip(l)] : val > v[flip(l)]) return id === "max" ? "Max can't be lower than min." : "Min can't be higher than max.";
+    n[l] = val; return n;
+  }
+  const t = parseTimes(text), inn = id === "in";
+  if (!t || t.length < 1 || t.length > 2) return "Type two times, like 20:00-21:30.";
+  const a = rel(t[0]), d = t.length === 2 ? Math.max(5, (t[1] - t[0] + 1440) % 1440) : inn ? v.eD : v.mD;   // one time moves the whole fade
+  if (inn) {
+    if (a + d > v.m0 - NIGHT_MIN) return "Fade in has to end by " + fmtT(unrel(v.m0 - NIGHT_MIN)) + ", before fade out starts.";
+    n.e0 = a; n.eD = d;
+  } else {
+    if (a < v.e0 + v.eD + NIGHT_MIN) return "Fade out can't start before " + fmtT(unrel(v.e0 + v.eD + NIGHT_MIN)) + ", after fade in ends.";
+    if (a + d > 1440) return "Fade out has to end by 12:00.";
+    n.m0 = a; n.mD = d;
+  }
+  return n;
+}
+function wireCell(key, id, el) {
+  let was = "", pid = null, fresh = false;
+  el.addEventListener("focus", () => { was = el.value; pid = profile().id; fresh = true; });
+  // A plain click selects everything, so typing replaces it; dragging still selects just a part.
+  el.addEventListener("pointerup", () => { if (fresh && el.selectionStart === el.selectionEnd) el.select(); fresh = false; });
+  el.addEventListener("keydown", e => { if (e.key === "Enter") el.blur(); if (e.key === "Escape") { el.value = was; el.blur(); } });
+  el.addEventListener("blur", () => {
+    const text = el.value.trim();
+    if (text && text !== was && pid === profile().id) {
+      cancelAnimationFrame(tweenRaf); tweenRaf = 0; syncV();
+      const from = V, n = applyTyped(chartCfg[key], V[key], id, text);
+      if (typeof n === "string") toast(n);
+      else { snap(); V = { ...V, [key]: n }; commit(key); V = from; tweenTo(profile()); }
+    }
+    el.value = was; renderCharts();
+  });
+}
+const charts = {};
+function chartBox(key) {
+  if (charts[key]) return charts[key];
+  const host = $(chartCfg[key].el), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  host.appendChild(svg); const c = charts[key] = { host, svg, tip: $(".tip", host), lv: $(".lv", host), W: 0 };
+  c.cells = CELLS.map(([id, name]) => {
+    const i = document.createElement("i"), el = document.createElement("input");
+    i.textContent = name + ":"; el.type = "text"; el.spellcheck = false; el.autocomplete = "off"; el.maxLength = 24;
+    el.setAttribute("aria-label", (key === "b" ? "Brightness " : "Temperature ") + name.toLowerCase());
+    c.lv.append(i, el); wireCell(key, id, el); return el;
+  });
+  svg.addEventListener("pointerdown", e => onDown(key, e)); svg.addEventListener("pointermove", e => onMove(key, e));
+  svg.addEventListener("pointerup", e => onUp(key, e)); svg.addEventListener("pointercancel", e => onUp(key, e));
+  svg.addEventListener("pointerleave", () => { if (!drag && !scrubbing) c.tip.classList.remove("on"); });
+  svg.addEventListener("keydown", e => onKey(key, e));
+  new ResizeObserver(() => renderCharts()).observe(host);
+  return c;
+}
+const xOf = (c, r) => PAD.l + r / 1440 * (c.W - PAD.l - PAD.r);
+const rOf = (c, x) => (x - PAD.l) / (c.W - PAD.l - PAD.r) * 1440;
+const yOf = (cfg, v) => PAD.t + (1 - (v - cfg.min) / (cfg.max - cfg.min)) * (H - PAD.t - PAD.b);
+const vOf = (cfg, y) => cfg.min + (1 - (y - PAD.t) / (H - PAD.t - PAD.b)) * (cfg.max - cfg.min);
+
+function renderCharts() { if (!V || !S.settings || VIEW !== "main") return; renderChart("b"); renderChart("k"); }
+function renderChart(key) {
+  const cfg = chartCfg[key], c = chartBox(key), v = V[key];
+  c.W = c.host.clientWidth; if (!c.W) return;
+  c.svg.setAttribute("viewBox", "0 0 " + c.W + " " + H);
+  const n = 160;
+  let line = "", stops = "";
+  for (let i = 0; i <= n; i++) {
+    const r = i / n * 1440, val = valAt(v, r);
+    line += (i ? "L" : "M") + xOf(c, r).toFixed(1) + "," + yOf(cfg, val).toFixed(1);
+    if (key === "k") stops += '<stop offset="' + (i / n).toFixed(4) + '" stop-color="' + kCss(val) + '"/>';
+  }
+  const base = yOf(cfg, cfg.min), x0 = xOf(c, 0), x1 = xOf(c, 1440), id = "a" + key;
+  const stroke = key === "k" ? "url(#s" + key + ")" : cfg.line;
+  let g = '<defs><linearGradient id="' + id + '" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="' + cfg.area[0] + '"/><stop offset="1" stop-color="' + cfg.area[1] + '"/></linearGradient>' +
+    (key === "k" ? '<linearGradient id="s' + key + '" gradientUnits="userSpaceOnUse" x1="' + x0 + '" x2="' + x1 + '">' + stops + "</linearGradient>" : "") + "</defs>";
+  g += '<rect x="' + xOf(c, v.e0 + v.eD).toFixed(1) + '" y="' + PAD.t + '" width="' + Math.max(0, xOf(c, v.m0) - xOf(c, v.e0 + v.eD)).toFixed(1) + '" height="' + (H - PAD.t - PAD.b) + '" rx="10" fill="rgba(6,4,14,.38)"/>';
+  g += '<g class="axis">';
+  for (let h = 0; h <= 24; h += 3) { const x = xOf(c, h * 60); g += '<line class="grid" x1="' + x + '" x2="' + x + '" y1="' + PAD.t + '" y2="' + (H - PAD.b) + '"/><text x="' + x + '" y="' + (H - 7) + '" text-anchor="middle">' + pad2((12 + h) % 24) + "</text>"; }
+  for (const t of cfg.ticks) g += '<line class="grid" x1="' + x0 + '" x2="' + x1 + '" y1="' + yOf(cfg, t) + '" y2="' + yOf(cfg, t) + '"/><text x="' + (PAD.l - 8) + '" y="' + (yOf(cfg, t) + 4) + '" text-anchor="end">' + (key === "b" ? t + "%" : t + " K") + "</text>";
+  g += "</g>";
+  g += '<path d="' + line + " L" + x1 + "," + base + " L" + x0 + "," + base + 'Z" fill="url(#' + id + ')"/><path class="curve" d="' + line + '" stroke="' + stroke + '"/>';
+  const leg = (a, d, hkey) => {
+    const xa = xOf(c, a), xb = xOf(c, a + d), ya = yOf(cfg, valAt(v, a - 0.001)), yb = yOf(cfg, valAt(v, a + d + 0.001));
+    return '<path class="slope" data-h="' + hkey + '" d="M' + xa + "," + ya + " L" + xb + "," + yb + '"/>';
+  };
+  const plateau = (hk, ra, rb, val, label) => {
+    if (rb - ra < 6) return "";
+    const y = yOf(cfg, val), d = "M" + xOf(c, ra) + "," + y + " H" + xOf(c, rb);
+    const cx = (xOf(c, ra) + xOf(c, rb)) / 2, wide = xOf(c, rb) - xOf(c, ra) > 90;
+    const arrows = wide ? '<path class="arr" d="M' + (cx - 5) + "," + (y - 13) + " l5,-5 l5,5 M" + (cx - 5) + "," + (y + 13) + ' l5,5 l5,-5"/>' : "";
+    return '<g class="lvlg"><path class="lvl" data-h="' + hk + '" tabindex="0" role="slider" aria-label="' + label + '" aria-valuetext="' + cfg.fmt(val) + '" d="' + d + '"/><path class="lvlhi' + (drag && lvlOf(drag.h) === hk ? " on" : "") + '" d="' + d + '"/>' + arrows + "</g>";
+  };
+  g += plateau("day", 0, v.e0, v.day, "Daytime level") + plateau("day", v.m0 + v.mD, 1440, v.day, "Daytime level") + plateau("night", v.e0 + v.eD, v.m0, v.night, "Night level");
+  g += leg(v.e0, v.eD, "eS") + leg(v.m0, v.mD, "mS");
+  const nowR = S.rt.preview != null ? rel(S.rt.preview) : rel(S.rt.minute), nx = xOf(c, nowR), ny = yOf(cfg, valAt(v, nowR));
+  g += '<line class="now-line" x1="' + nx + '" x2="' + nx + '" y1="' + PAD.t + '" y2="' + (H - PAD.b) + '"/><circle class="now-ring" cx="' + nx + '" cy="' + ny + '" r="6"/><circle class="now-dot" cx="' + nx + '" cy="' + ny + '" r="4.5"/>';
+  const timeH = (hk, r, val, label) => '<g class="hit' + (drag && drag.h === hk ? " on" : "") + '" data-h="' + hk + '" tabindex="0" role="slider" aria-label="' + label + '" aria-valuetext="' + fmtT(unrel(r)) + '"><circle cx="' + xOf(c, r) + '" cy="' + yOf(cfg, val) + '" r="16" fill="transparent"/><circle class="dot" cx="' + xOf(c, r) + '" cy="' + yOf(cfg, val) + '" r="6"/></g>';
+  g += timeH("e0", v.e0, v.day, "Evening fade starts") + timeH("e1", v.e0 + v.eD, v.night, "Evening fade ends") + timeH("m0", v.m0, v.night, "Morning fade starts") + timeH("m1", v.m0 + v.mD, v.day, "Morning fade ends");
+  const h = drag && drag.key === key ? drag.h : "", top = topLevel(v), L = lvlOf(h);
+  const vals = [cfg.fmt(v[top]), cfg.fmt(v[flip(top)]), fmtRange(unrel(v.e0), v.eD), fmtRange(unrel(v.m0), v.mD)], lit = [L === top, L === flip(top), /^e/.test(h), /^m/.test(h)];
+  c.cells.forEach((el, i) => { if (document.activeElement !== el && el.value !== vals[i]) el.value = vals[i]; el.classList.toggle("on", !!lit[i]); });
+  const f = document.activeElement && document.activeElement.closest && document.activeElement.closest("svg") === c.svg ? document.activeElement.dataset.h : null;
+  c.svg.innerHTML = g;
+  if (f) c.svg.querySelector('[data-h="' + f + '"]')?.focus({ preventScroll: true });
+}
+
+function localPoint(c, e) { const r = c.svg.getBoundingClientRect(); return { x: (e.clientX - r.left) * (c.W / r.width), y: (e.clientY - r.top) * (H / r.height) }; }
+function onDown(key, e) {
+  const c = chartBox(key), h = e.target.closest("[data-h]")?.dataset.h;
+  if (document.activeElement?.matches("input, [contenteditable]")) document.activeElement.blur();
+  cancelAnimationFrame(tweenRaf); tweenRaf = 0; syncV();
+  c.svg.setPointerCapture(e.pointerId);
+  if (h) { const pt = localPoint(c, e); drag = { key, h, startR: rOf(c, pt.x), startY: pt.y, v0: { ...V[key] }, pre: JSON.stringify(profile()) }; renderChart(key); }
+  else { scrubbing = true; $("#app").classList.add("scrubbing"); scrub(key, e); }
+  e.preventDefault();
+}
+/* While scrubbing, the readouts follow the pointer locally; the engine only gets one preview message per frame. */
+function scrub(key, e) {
+  const c = chartBox(key), pt = localPoint(c, e), r = clamp(rOf(c, pt.x), 0, 1439), min = unrel(r);
+  S.rt.preview = min; S.rt.b = clamp(valAt(V.b, r) + S.rt.offB, B.min, B.max); S.rt.k = clamp(valAt(V.k, r) + S.rt.offK, K.min, K.max);
+  if (!previewRaf) previewRaf = requestAnimationFrame(() => { previewRaf = 0; if (scrubbing) send({ t: "preview", min: S.rt.preview }); });
+  applyState(); renderCharts(); tip(key, r);
+}
+function tip(key, r) {
+  const cfg = chartCfg[key], c = chartBox(key), val = valAt(V[key], clamp(r, 0, 1440));
+  c.tip.textContent = fmtT(unrel(r)) + "  " + cfg.fmt(val); c.tip.style.left = clamp(xOf(c, r), 60, c.W - 60) + "px"; c.tip.style.top = ""; c.tip.classList.add("on");
+}
+function onMove(key, e) {
+  const c = chartBox(key), cfg = chartCfg[key], pt = localPoint(c, e);
+  if (scrubbing) return scrub(key, e);
+  if (!drag) { if (pt.x >= PAD.l && pt.x <= c.W - PAD.r && !e.target.closest("[data-h]")) tip(key, rOf(c, pt.x)); else c.tip.classList.remove("on"); return; }
+  c.tip.classList.remove("on");
+  const v = V[key], d = drag, snap5 = x => Math.round(x / 5) * 5, r = rOf(c, pt.x), dr = r - d.startR, v0 = d.v0, MIN = 5, NM = NIGHT_MIN;
+  if (!d.did) { d.did = true; snap(d.pre); }
+  switch (d.h) {
+    case "e0": { const e1 = v0.e0 + v0.eD; v.e0 = clamp(snap5(r), 0, e1 - MIN); v.eD = e1 - v.e0; break; }
+    case "e1": v.eD = clamp(snap5(v0.e0 + v0.eD + dr) - v0.e0, MIN, v0.m0 - NM - v0.e0); break;
+    case "m0": { const m1 = v0.m0 + v0.mD; v.m0 = clamp(snap5(r), v0.e0 + v0.eD + NM, m1 - MIN); v.mD = m1 - v.m0; break; }
+    case "m1": v.mD = clamp(snap5(v0.m0 + v0.mD + dr) - v0.m0, MIN, 1440 - v0.m0); break;
+    case "eS": v.e0 = clamp(snap5(v0.e0 + dr), 0, v0.m0 - NM - v0.eD); break;
+    case "mS": v.m0 = clamp(snap5(v0.m0 + dr), v0.e0 + v0.eD + NM, 1440 - v0.mD); break;
+  }
+  // Every dot (and the flat parts of the curve) also move their level up and down; close to the other level they click onto it.
+  const L = lvlOf(d.h);
+  if (L) {
+    const other = L === "day" ? "night" : "day", range = cfg.max - cfg.min;
+    let nv = Math.round((v0[L] + vOf(cfg, pt.y) - vOf(cfg, d.startY)) / cfg.step) * cfg.step;
+    if (Math.abs(nv - v0[other]) < range * 0.03) nv = v0[other];
+    v[L] = clamp(nv, cfg.min, cfg.max);
+  }
+  commit(key);
+  if (d.h === "day" || d.h === "night") { c.tip.textContent = cfg.fmt(v[d.h]); c.tip.style.left = clamp(pt.x, 60, c.W - 60) + "px"; c.tip.style.top = Math.max(PAD.t - 8, pt.y - 40) + "px"; c.tip.classList.add("on"); }
+}
+function commit(key) {
+  const p = profile(); p[key] = fromV(V[key]);
+  if (p.linked && !["day", "night"].includes(drag?.h)) { const o = key === "b" ? "k" : "b"; for (const f of ["eveStart", "eveDur", "morStart", "morDur"]) p[o][f] = p[key][f]; V[o] = { ...V[o], ...pick(toV(p[key]), ["e0", "eD", "m0", "mD"]) }; }
+  queueSettings(); renderCharts(); renderTiles();
+}
+const pick = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
+function onUp(key, e) {
+  if (scrubbing) { scrubbing = false; $("#app").classList.remove("scrubbing"); chartBox(key).tip.classList.remove("on"); send({ t: "preview", min: null }); S.rt.preview = null; applyState(); }
+  if (drag) { drag = null; chartBox(key).tip.classList.remove("on"); renderCharts(); }
+  const c = chartBox(key); if (c.svg.hasPointerCapture(e.pointerId)) c.svg.releasePointerCapture(e.pointerId);
+}
+let lastKeySnap = 0;
+function onKey(key, e) {
+  const h = e.target.dataset?.h; if (!h || !V) return;
+  const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!d) return;
+  e.preventDefault();
+  const v = V[key], cfg = chartCfg[key], big = e.shiftKey ? 6 : 1, MIN = 5, horiz = e.key.includes("Left") || e.key.includes("Right"), tstep = horiz ? 5 * big * d : 0;
+  const e1 = v.e0 + v.eD, m1 = v.m0 + v.mD;
+  if (performance.now() - lastKeySnap > 700) { snap(); lastKeySnap = performance.now(); }
+  switch (h) {
+    case "e0": v.e0 = clamp(v.e0 + tstep, 0, e1 - MIN); v.eD = e1 - v.e0; break;
+    case "e1": v.eD = clamp(v.eD + tstep, MIN, v.m0 - NIGHT_MIN - v.e0); break;
+    case "m0": v.m0 = clamp(v.m0 + tstep, e1 + NIGHT_MIN, m1 - MIN); v.mD = m1 - v.m0; break;
+    case "m1": v.mD = clamp(v.mD + tstep, MIN, 1440 - v.m0); break;
+    case "day": case "night": if (!horiz) v[h] = clamp(v[h] + d * cfg.step * (e.shiftKey ? 5 : 1), cfg.min, cfg.max); break;
+  }
+  drag = { key, h: "kb" }; commit(key); drag = null; renderCharts();
+}
+
+/* ---------- program lists: Apps (per profile) and Exclude (global) ---------- */
+let dlg = null, dlgTimer = 0, running = [];
+const pretty = exe => exe.replace(/\.exe$/, "").replace(/^./, c => c.toUpperCase());
+const dlgList = () => dlg.kind === "apps" ? (profile().apps ||= []) : (S.settings.exclude ||= []);
+const X = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg>", PLUS = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 5v14M5 12h14\"/></svg>";
+function dlgAdd(exe) {
+  exe = String(exe || "").toLowerCase().trim(); const l = dlgList();
+  if (!exe || l.includes(exe)) return;
+  if (dlg.kind === "apps") snap();
+  l.push(exe); queueSettings(); dlgRender();
+}
+function dlgRender() {
+  const l = dlgList(), added = $("#dAdded"), run = $("#dRun");
+  added.innerHTML = l.length ? "" : '<div class="dlg-empty">Nothing added yet.</div>';
+  l.forEach(exe => {
+    const r = document.createElement("div"); r.className = "drow"; r.innerHTML = '<span class="t"></span><button aria-label="Remove">' + X + "</button>";
+    $(".t", r).textContent = pretty(exe); $("button", r).addEventListener("click", () => { if (dlg.kind === "apps") snap(); l.splice(l.indexOf(exe), 1); queueSettings(); dlgRender(); });
+    added.appendChild(r);
+  });
+  const free = running.filter(a => !l.includes(a.exe));
+  run.innerHTML = free.length ? "" : '<div class="dlg-empty">' + (running.length ? "Everything open is added." : "Looking…") + "</div>";
+  free.forEach(a => {
+    const r = document.createElement("div"); r.className = "drow"; r.innerHTML = '<span class="t"><span class="n"></span><small></small></span><button aria-label="Add">' + PLUS + "</button>";
+    $(".n", r).textContent = pretty(a.exe); $("small", r).textContent = a.title; r.title = a.exe; $("button", r).addEventListener("click", () => dlgAdd(a.exe));
+    run.appendChild(r);
+  });
+  renderHeader(); renderExcl();
+}
+function openDialog(kind) {
+  if (dlg) return;
+  const el = document.createElement("div"); el.className = "dlg-wrap";
+  el.innerHTML = '<div class="dlg" role="dialog" aria-modal="true"><div class="dlg-h"><h3></h3><button class="icon-btn" aria-label="Close">' + X + '</button></div><p class="dlg-p"></p><div class="dlg-sec">Added</div><div class="dlg-list" id="dAdded"></div><div class="dlg-sec">Open now</div><div class="dlg-list" id="dRun"></div><div class="dlg-f"><button class="chip" id="dBrowse">Browse…</button></div></div>';
+  $("h3", el).textContent = kind === "apps" ? "Apps for " + profile().name : "Exclude programs";
+  $(".dlg-p", el).textContent = kind === "apps" ? "This profile switches on while one of these is in front." : "Ember turns itself off while one of these is running.";
+  document.body.appendChild(el); dlg = { el, kind }; running = [];
+  $(".icon-btn", el).addEventListener("click", closeDialog); el.addEventListener("pointerdown", e => { if (e.target === el) closeDialog(); });
+  $("#dBrowse").addEventListener("click", () => send({ t: "pickExe" }));
+  dlgRender(); send({ t: "listApps" }); dlgTimer = setInterval(() => send({ t: "listApps" }), 3000);
+  requestAnimationFrame(() => el.classList.add("in"));
+}
+function closeDialog() {
+  if (!dlg) return; const { el } = dlg; dlg = null; clearInterval(dlgTimer); el.classList.remove("in"); setTimeout(() => el.remove(), 260);
+}
+window.__apps = list => { if (dlg) { running = list.filter(a => a.exe !== "ember.exe"); dlgRender(); } };
+window.__picked = exe => { if (dlg && exe) dlgAdd(exe); };
+document.addEventListener("keydown", e => { if (dlg && e.key === "Escape") { e.stopPropagation(); closeDialog(); } }, true);
+$("#apps")?.addEventListener("click", () => openDialog("apps"));
+$("#excl")?.addEventListener("click", () => openDialog("exclude"));
+function renderExcl() { const n = (S.settings?.exclude || []).length, b = $("#excl"); if (b) $("span", b).textContent = n ? n + " added" : "Choose"; }
+
+/* ---------- shortcuts drawer ---------- */
+const ACTIONS = [
+  ["Profiles", [["next", "Next profile"], ["prev", "Previous profile"], ["toggle", "Turn Ember on or off"]]],
+  ["Adjust now", [["brUp", "Brighter"], ["brDown", "Dimmer"], ["warmer", "Warmer"], ["cooler", "Cooler"], ["reset", "Back to profile"]]],
+];
+const KEYNAMES = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", PageUp: "Page Up", PageDown: "Page Down", Equal: "=", Minus: "-", Backquote: "`", Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Space: "Space" };
+const prettyKey = s => !s ? "Not set" : s.split("+").map(p => ({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", super: "Win" }[p.toLowerCase()] || KEYNAMES[p] || p.replace(/^Key|^Digit/, "").replace(/^Numpad/, "Num "))).join(" + ");
+let listening = null;
+function renderKeys() {
+  const box = $("#keys"); if (!box) return; box.innerHTML = "";
+  for (const [group, items] of ACTIONS) {
+    const h = document.createElement("h3"); h.textContent = group; box.appendChild(h);
+    for (const [id, label] of items) {
+      const row = document.createElement("div"); row.className = "krow";
+      const bad = S.errors.includes(id), val = S.settings.hotkeys[id];
+      row.innerHTML = '<span class="lab"></span><button class="key"></button>';
+      $(".lab", row).textContent = label;
+      const b = $(".key", row); b.textContent = listening === id ? "Press keys…" : prettyKey(val);
+      b.classList.toggle("listen", listening === id); b.classList.toggle("none", !val); b.classList.toggle("bad", bad && listening !== id);
+      if (bad) { const err = document.createElement("span"); err.className = "err"; err.textContent = "In use by another app"; row.firstChild.appendChild(document.createElement("br")); row.firstChild.appendChild(err); }
+      b.addEventListener("click", () => { listening = id; renderKeys(); b.focus(); });
+      b.addEventListener("blur", () => { if (listening === id) { listening = null; renderKeys(); } });
+      box.appendChild(row);
+    }
+  }
+  const a = $("#auto"); a.setAttribute("aria-checked", S.autostart); $(".lbl", a).textContent = S.autostart ? "On" : "Off";
+  renderExcl();
+  const q = $("#quitclose"), qc = !!S.settings?.quitOnClose; if (q) { q.setAttribute("aria-checked", qc); $(".lbl", q).textContent = qc ? "On" : "Off"; }
+}
+addEventListener("keydown", e => {
+  if (!listening) { if (e.key === "Escape") { VIEW === "popup" ? send({ t: "hide" }) : closeDrawer(); } return; }
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === "Escape") { listening = null; return renderKeys(); }
+  if (e.key === "Backspace" || e.key === "Delete") { S.settings.hotkeys[listening] = ""; listening = null; queueSettings(); return renderKeys(); }
+  if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+  const mods = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "super"].filter(Boolean);
+  if (!mods.length) return toast("Add Ctrl, Alt or Shift so the shortcut doesn't block normal typing.");
+  S.settings.hotkeys[listening] = [...mods, e.code].join("+"); listening = null; queueSettings(); renderKeys();
+}, true);
+const openDrawer = () => { $("#app").classList.add("open"); renderKeys(); }, closeDrawer = () => { listening = null; $("#app").classList.remove("open"); };
+$("#gear")?.addEventListener("click", openDrawer); $("#scrim")?.addEventListener("click", closeDrawer); $("#closeDrawer")?.addEventListener("click", closeDrawer);
+$("#auto")?.addEventListener("click", () => send({ t: "autostart", on: !S.autostart }));
+$("#quitclose")?.addEventListener("click", () => { S.settings.quitOnClose = !S.settings.quitOnClose; queueSettings(); renderKeys(); });
+let toastT; function toast(t, info) { const el = $("#toast"); el.textContent = t; el.classList.toggle("info", !!info); el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), info ? 5200 : 3600); }
+
+/* ---------- wiring ---------- */
+$$("[data-power]").forEach(e => e.addEventListener("click", () => send({ t: "enabled", on: !S.settings.enabled })));
+$$("[data-reset]").forEach(e => e.addEventListener("click", () => send({ t: "resetOffset" })));
+$("#open")?.addEventListener("click", () => send({ t: "open" })); $("#quit")?.addEventListener("click", () => send({ t: "quit" }));
+addEventListener("contextmenu", e => e.preventDefault());
+
+let first = true;
+window.__push = st => {
+  // Settings arrive only when something other than this window changed them; recent local edits always win.
+  const keepSettings = !st.settings || (performance.now() - lastEdit < 1500 && S.settings);
+  const settings = keepSettings ? S.settings : st.settings;
+  S = { ...S, ...st, settings, rt: scrubbing ? S.rt : st.rt };
+  if (first) { first = false; syncV(); }
+  else if (!keepSettings && !drag && !tweenRaf) syncV();
+  if (st.notice) toast(st.notice);
+  renderTiles();
+  if (VIEW === "main") { renderHeader(); if ($("#app").classList.contains("open") && !listening) renderKeys(); }
+  applyState();
+};
+document.fonts?.ready?.then(() => V && renderCharts());
+send({ t: "ready" });
+
+/* ---------- stand-in engine for previewing this page in a normal browser ---------- */
+function mock(m) {
+  if (!window.__mock) {
+    const ch = (day, night, es, ed, ms, md) => ({ day, night, eveStart: es, eveDur: ed, morStart: ms, morDur: md });
+    const hk = { toggle: "ctrl+alt+shift+KeyE", next: "ctrl+alt+shift+PageUp", prev: "ctrl+alt+shift+PageDown", brUp: "ctrl+alt+shift+ArrowUp", brDown: "ctrl+alt+shift+ArrowDown", warmer: "ctrl+alt+shift+ArrowLeft", cooler: "ctrl+alt+shift+ArrowRight", reset: "ctrl+alt+shift+Digit0" };
+    window.__mock = { s: { enabled: true, active: "default", hotkeys: hk, profiles: [{ id: "default", name: "Default", linked: true, speed: "normal", b: ch(100, 65, 1200, 90, 390, 90), k: ch(6500, 3400, 1200, 90, 390, 90) }] }, offB: 0, offK: 0, preview: null, auto: false };
+    const push = () => { const M = window.__mock, p = M.s.profiles.find(x => x.id === M.s.active), now = new Date(), min = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60, at = M.preview ?? min;
+      const sb = valAt(toV(p.b), rel(at)), sk = valAt(toV(p.k), rel(at));
+      window.__push({ settings: JSON.parse(JSON.stringify(M.s)), rt: { offB: M.offB, offK: M.offK, b: M.s.enabled ? clamp(sb + M.offB, 10, 100) : 100, k: M.s.enabled ? clamp(sk + M.offK, 1900, 6500) : 6500, sb, sk, minute: min, preview: M.preview }, autostart: M.auto, errors: [], notice: null }); };
+    window.__mock.push = push; setInterval(push, 1000);
+  }
+  const M = window.__mock, sc = () => { const p = M.s.profiles.find(x => x.id === M.s.active), at = M.preview ?? (new Date().getHours() * 60 + new Date().getMinutes()); return [valAt(toV(p.b), rel(at)), valAt(toV(p.k), rel(at))]; };
+  switch (m.t) {
+    case "settings": { const a = M.s.active; M.s = m.v; if (a !== M.s.active) M.offB = M.offK = 0; break; }
+    case "nudge": { const [sb, sk] = sc(); if (m.b != null) M.offB = m.b - sb; if (m.k != null) M.offK = m.k - sk; break; }
+    case "resetOffset": M.offB = M.offK = 0; break;
+    case "activate": M.s.active = m.id; M.offB = M.offK = 0; break;
+    case "enabled": M.s.enabled = m.on; break;
+    case "preview": M.preview = m.min; break;
+    case "autostart": M.auto = m.on; break;
+  }
+  M.push();
+}
+</script>
+</body>
+</html>

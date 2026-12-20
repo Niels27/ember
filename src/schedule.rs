@@ -1,0 +1,265 @@
+//! Profiles, the fade curve and settings persistence.
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+pub const B_MIN: f64 = 10.0;
+pub const B_MAX: f64 = 100.0;
+pub const K_MIN: f64 = 1900.0;
+pub const K_MAX: f64 = 6500.0;
+
+/// One value (brightness % or Kelvin) that fades from `day` to `night` in the evening and back in the morning.
+/// Times are minutes since midnight.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Channel {
+    pub day: f64,
+    pub night: f64,
+    pub eve_start: f64,
+    pub eve_dur: f64,
+    pub mor_start: f64,
+    pub mor_dur: f64,
+}
+
+impl Channel {
+    /// The curve is laid out from noon so a fade that crosses midnight stays in order.
+    pub fn value_at(&self, minute: f64) -> f64 {
+        let rel = |t: f64| (t - 720.0).rem_euclid(1440.0);
+        let t = rel(minute);
+        let (e0, m0) = (rel(self.eve_start), rel(self.mor_start));
+        let ease = |x: f64| {
+            let x = x.clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        };
+        let mix = |from: f64, to: f64, x: f64| from + (to - from) * ease(x);
+        if t < e0 {
+            self.day
+        } else if t < e0 + self.eve_dur {
+            mix(self.day, self.night, (t - e0) / self.eve_dur)
+        } else if t < m0 {
+            self.night
+        } else if t < m0 + self.mor_dur {
+            mix(self.night, self.day, (t - m0) / self.mor_dur)
+        } else {
+            self.day
+        }
+    }
+}
+
+/// How quickly the screen follows a change (profile switch, slider, shortcut).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Speed {
+    Slow,
+    #[default]
+    #[serde(alias = "fast")]
+    Normal,
+    Instant,
+}
+
+impl Speed {
+    /// Time constant of the exponential approach, in seconds; 0 jumps straight to the target.
+    pub fn tau(self) -> f64 {
+        match self {
+            Speed::Slow => 1.2,
+            Speed::Normal => 0.25,
+            Speed::Instant => 0.0,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    /// Brightness and temperature share one timetable while linked.
+    pub linked: bool,
+    #[serde(default)]
+    pub speed: Speed,
+    /// Programs (exe names, lower case) that switch to this profile while they are in front.
+    #[serde(default)]
+    pub apps: Vec<String>,
+    pub b: Channel,
+    pub k: Channel,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    pub enabled: bool,
+    pub active: String,
+    #[serde(rename = "quitOnClose")]
+    pub quit_on_close: bool,
+    /// Programs (exe names, lower case) that turn Ember off while they run, mostly games.
+    pub exclude: Vec<String>,
+    pub hotkeys: BTreeMap<String, String>,
+    pub profiles: Vec<Profile>,
+}
+
+pub const ACTIONS: [&str; 8] = ["toggle", "next", "prev", "brUp", "brDown", "warmer", "cooler", "reset"];
+
+const NEW_KEYS: [(&str, &str); 8] = [
+    ("toggle", "ctrl+alt+End"),
+    ("next", "ctrl+alt+PageUp"),
+    ("prev", "ctrl+alt+PageDown"),
+    ("brUp", "ctrl+alt+ArrowUp"),
+    ("brDown", "ctrl+alt+ArrowDown"),
+    ("warmer", "ctrl+alt+ArrowLeft"),
+    ("cooler", "ctrl+alt+ArrowRight"),
+    ("reset", "ctrl+alt+Home"),
+];
+/// The first release used four-key shortcuts; files that still hold exactly those get the shorter ones.
+const OLD_KEYS: [(&str, &str); 8] = [
+    ("toggle", "ctrl+alt+shift+KeyE"),
+    ("next", "ctrl+alt+shift+PageUp"),
+    ("prev", "ctrl+alt+shift+PageDown"),
+    ("brUp", "ctrl+alt+shift+ArrowUp"),
+    ("brDown", "ctrl+alt+shift+ArrowDown"),
+    ("warmer", "ctrl+alt+shift+ArrowLeft"),
+    ("cooler", "ctrl+alt+shift+ArrowRight"),
+    ("reset", "ctrl+alt+shift+Digit0"),
+];
+
+fn default_hotkeys() -> BTreeMap<String, String> {
+    NEW_KEYS.iter().map(|(a, k)| (a.to_string(), k.to_string())).collect()
+}
+
+fn profile(id: &str, name: &str, b: (f64, f64), k: (f64, f64), eve: (f64, f64), mor: (f64, f64)) -> Profile {
+    let ch = |day, night| Channel { day, night, eve_start: eve.0, eve_dur: eve.1, mor_start: mor.0, mor_dur: mor.1 };
+    Profile { id: id.into(), name: name.into(), linked: true, speed: Speed::Normal, apps: vec![], b: ch(b.0, b.1), k: ch(k.0, k.1) }
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            enabled: true,
+            active: "default".into(),
+            quit_on_close: false,
+            exclude: vec![],
+            hotkeys: default_hotkeys(),
+            profiles: vec![profile("default", "Default", (100.0, 65.0), (6500.0, 3400.0), (1200.0, 90.0), (390.0, 90.0))],
+        }
+    }
+}
+
+/// Exe names compare case-insensitively, so they are stored trimmed and lower case.
+fn clean_names(list: &mut Vec<String>) {
+    for n in list.iter_mut() {
+        *n = n.trim().to_lowercase();
+    }
+    list.retain(|n| !n.is_empty() && n.len() < 120);
+    let mut seen = std::collections::HashSet::new();
+    list.retain(|n| seen.insert(n.clone()));
+    list.truncate(60);
+}
+
+impl Settings {
+    pub fn active_profile(&self) -> &Profile {
+        self.profiles.iter().find(|p| p.id == self.active).unwrap_or(&self.profiles[0])
+    }
+
+    /// Repairs anything a hand-edited or old file could break; the UI keeps the same bounds.
+    pub fn sanitize(&mut self) {
+        if self.profiles.is_empty() {
+            self.profiles = Settings::default().profiles;
+        }
+        if !self.profiles.iter().any(|p| p.id == self.active) {
+            self.active = self.profiles[0].id.clone();
+        }
+        for (action, key) in default_hotkeys() {
+            self.hotkeys.entry(action).or_insert(key);
+        }
+        self.hotkeys.retain(|a, _| ACTIONS.contains(&a.as_str()));
+        clean_names(&mut self.exclude);
+        for p in &mut self.profiles {
+            clean_names(&mut p.apps);
+            for (c, lo, hi) in [(&mut p.b, B_MIN, B_MAX), (&mut p.k, K_MIN, K_MAX)] {
+                c.day = c.day.clamp(lo, hi);
+                c.night = c.night.clamp(lo, hi);
+                c.eve_dur = c.eve_dur.clamp(1.0, 720.0);
+                c.mor_dur = c.mor_dur.clamp(1.0, 720.0);
+                c.eve_start = c.eve_start.rem_euclid(1440.0);
+                c.mor_start = c.mor_start.rem_euclid(1440.0);
+            }
+        }
+    }
+}
+
+fn path() -> PathBuf {
+    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Ember").join(if cfg!(debug_assertions) { "settings-dev.json" } else { "settings.json" })
+}
+
+pub fn load() -> Settings {
+    let mut s = match std::fs::read_to_string(path()) {
+        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+            eprintln!("ember: settings.json is unreadable ({e}); using defaults");
+            let _ = std::fs::rename(path(), path().with_extension("json.bad"));
+            Settings::default()
+        }),
+        Err(_) => Settings::default(),
+    };
+    for (action, old) in OLD_KEYS {
+        if s.hotkeys.get(action).is_some_and(|k| k.eq_ignore_ascii_case(old)) {
+            s.hotkeys.insert(action.into(), default_hotkeys()[action].clone());
+        }
+    }
+    s.sanitize();
+    s
+}
+
+pub fn save(s: &Settings) -> std::io::Result<()> {
+    let p = path();
+    std::fs::create_dir_all(p.parent().unwrap())?;
+    let tmp = p.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(s)?)?;
+    std::fs::rename(tmp, p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ch() -> Channel {
+        Channel { day: 100.0, night: 40.0, eve_start: 1200.0, eve_dur: 60.0, mor_start: 360.0, mor_dur: 60.0 }
+    }
+
+    #[test]
+    fn plateaus_and_midpoints() {
+        let c = ch();
+        assert_eq!(c.value_at(12.0 * 60.0), 100.0);
+        assert_eq!(c.value_at(23.0 * 60.0), 40.0);
+        assert!((c.value_at(1230.0) - 70.0).abs() < 1e-9); // halfway through the evening fade
+        assert!((c.value_at(390.0) - 70.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn fade_may_cross_midnight() {
+        let c = Channel { eve_start: 1380.0, eve_dur: 120.0, mor_start: 420.0, ..ch() };
+        assert!((c.value_at(0.0) - 70.0).abs() < 1e-9); // 00:00 is the midpoint of 23:00 to 01:00
+        assert_eq!(c.value_at(180.0), 40.0);
+    }
+
+    #[test]
+    fn old_profiles_without_speed_still_load() {
+        let json = r#"{"id":"a","name":"A","linked":true,
+            "b":{"day":100,"night":60,"eveStart":1200,"eveDur":90,"morStart":390,"morDur":90},
+            "k":{"day":6500,"night":3000,"eveStart":1200,"eveDur":90,"morStart":390,"morDur":90}}"#;
+        let p: Profile = serde_json::from_str(json).unwrap();
+        assert_eq!(p.speed, Speed::Normal);
+    }
+
+    #[test]
+    fn lists_are_normalised() {
+        let mut v = vec![" Game.EXE ".to_string(), "game.exe".to_string(), "".to_string()];
+        clean_names(&mut v);
+        assert_eq!(v, ["game.exe"]);
+    }
+
+    #[test]
+    fn sanitize_repairs_bad_files() {
+        let mut s = Settings { active: "gone".into(), profiles: vec![], hotkeys: Default::default(), enabled: true, quit_on_close: false, exclude: vec![] };
+        s.sanitize();
+        assert_eq!(s.active_profile().id, s.profiles[0].id);
+        assert_eq!(s.hotkeys.len(), ACTIONS.len());
+    }
+}

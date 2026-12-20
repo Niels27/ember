@@ -1,0 +1,86 @@
+# Ember
+
+[![build](https://github.com/Niels27/ember/actions/workflows/build.yml/badge.svg)](https://github.com/Niels27/ember/actions/workflows/build.yml)
+[![codeql](https://github.com/Niels27/ember/actions/workflows/codeql.yml/badge.svg)](https://github.com/Niels27/ember/actions/workflows/codeql.yml)
+
+Dim and warm every monitor in the evening on a schedule you draw yourself, then switch the whole setup with one hotkey.
+
+Ember is a Windows tray app for people who want their screens to fade at fixed times of their own choosing instead of following the sun. You drag the fade times and levels on two graphs, one for brightness and one for color temperature, and save each schedule as a profile. It does not change the hardware brightness of a monitor and does not work while Windows HDR is on.
+
+![Main window with three profiles, the live sliders and the brightness and temperature graphs](docs/main.png)
+
+![Tray menu with quick brightness and temperature sliders](docs/tray.png)
+
+![Options drawer with the shortcuts and system settings](docs/options.png)
+
+## Features
+
+- Profiles as tiles. "New from this one" copies the current profile, and hovering a tile shows a delete button.
+- Two graphs per profile. Drag the dots to change when a fade starts and ends and how far it goes, or drag a flat part of the curve up and down. Click a value above a graph to type it instead.
+- Link brightness and temperature so both fade at the same times, or unlink them and set each on its own.
+- Three fade speeds for changes you make: Gentle, Standard and Instant.
+- Undo and redo (Ctrl+Z, Ctrl+Y). Hold the undo button to go back to where you started.
+- Auto set fills in a schedule from your local sunset and the season. It uses Windows location services if they are allowed, otherwise it estimates from your time zone.
+- Per-program profiles: give a profile a list of programs and Ember switches to it while one of them is in front.
+- Exclude programs: Ember pauses and shows a neutral screen while any of them runs, which is useful for games and color work.
+- Global hotkeys, all rebindable. The defaults use Ctrl+Alt: arrows for brighter, dimmer, warmer and cooler, Page Up and Page Down for the next and previous profile, End to turn Ember on or off and Home to go back to the profile after adjusting by hand.
+- Right-click the tray icon for two quick sliders, left-click it to open the window.
+- Can start with Windows, hidden in the tray.
+
+## Download
+
+Get `Ember.exe` from the [Releases](../../releases) page. It is a single exe of about 1 MB with no installer, for 64-bit Windows 10 and 11. It needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and most Windows 10 PCs already have.
+
+The exe is not code-signed, so Windows SmartScreen may show a warning on first run. See [Security and privacy](#security-and-privacy) for how to verify a download.
+
+## Getting started
+
+1. Run `Ember.exe`. It opens with one profile that dims to 60% and 2700 K in the evening.
+2. Drag the dots on the graphs until the fades start and end when you want, or press Auto set.
+3. Close the window. Ember keeps running in the tray and follows the schedule day and night.
+
+The gear button lists the shortcuts and the system options: start with Windows, whether the close button quits, and the programs to exclude.
+
+## How it works
+
+Ember works out the brightness and color temperature for the current time from the active profile and applies them to every attached display through the Windows gamma ramp. Fades follow a smooth curve, and changes you make by hand ease in at the chosen fade speed. Brightness scales the ramp; color temperature is converted to red, green and blue factors with Tanner Helland's approximation.
+
+Because it uses the gamma ramp, Ember works on any monitor, including laptop panels and TVs, but it is a software filter: the backlight stays as bright as it is. Windows ignores gamma ramps while HDR is on. Some graphics drivers limit how far a gamma ramp can go, so very low brightness or very warm settings may stop at the driver's limit.
+
+## Security and privacy
+
+- Network: Ember makes no network requests and has no telemetry. Auto set asks Windows location services for your position; if you turn those off it uses your time zone. The WebView2 runtime that draws the window is Microsoft's and follows its own settings.
+- Permissions: runs without admin rights.
+- Files: settings in `%APPDATA%\Ember\settings.json`, the window's WebView2 data in `%LOCALAPPDATA%\Ember`. Start with Windows adds a per-user startup entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+- Processes: to find the program in front and any excluded programs that are running, Ember reads the names of running processes. It does not read their windows or contents.
+
+Releases are built by GitHub Actions from this repository. To verify a download, compare its hash with `SHA256SUMS.txt`, or check the build attestation with the [GitHub CLI](https://cli.github.com):
+
+```
+gh attestation verify Ember.exe --repo Niels27/ember
+```
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## Uninstall
+
+Turn off Start with Windows in the options, quit Ember from the tray menu and delete the exe. Delete `%APPDATA%\Ember` and `%LOCALAPPDATA%\Ember` to remove the settings too. The screen returns to normal as soon as Ember quits.
+
+## Building
+
+Requires Rust 1.85 or later.
+
+```powershell
+cargo test
+cargo build --release
+```
+
+If linking fails with a path error, set `CARGO_TARGET_DIR` to a short folder such as `C:\ember-target`. The Windows linker fails on paths longer than 260 characters.
+
+`ui/index.html` is the whole interface. Opened in a normal browser it runs against a built-in mock engine, which is handy for design work (`?view=popup` shows the tray menu).
+
+The icon is drawn in code in `src/icon.rs` for the exe, window and tray. `assets/ember.svg` has the same shapes.
+
+## License
+
+[MIT](LICENSE)

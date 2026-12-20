@@ -1,0 +1,582 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod gamma;
+mod icon;
+mod schedule;
+mod sys;
+
+use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use icon::icon_rgba;
+use schedule::{Settings, B_MAX, B_MIN, K_MAX, K_MIN};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+use tao::dpi::{LogicalSize, PhysicalPosition};
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
+use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
+use tao::window::{Icon as WinIcon, Window, WindowBuilder, WindowId};
+use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use wry::{WebContext, WebView, WebViewBuilder};
+
+const UI: &str = include_str!("../ui/index.html");
+const INK_BGR: u32 = 0x0019_1013; // #131019 as a COLORREF
+const BRIGHTNESS_STEP: f64 = 5.0;
+const KELVIN_STEP: f64 = 200.0;
+/// The UI is designed at 100% and shown at this scale, so windows are sized as design size * ZOOM.
+const ZOOM: f64 = 0.77;
+const POPUP_GRACE: Duration = Duration::from_millis(500);
+const PUSH_GAP: Duration = Duration::from_millis(30);
+
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Main,
+    Popup,
+}
+
+enum Ev {
+    Ipc(String),
+    Tray(TrayIconEvent),
+    Hotkey(GlobalHotKeyEvent),
+}
+
+/// Messages from the web UI.
+#[derive(Deserialize)]
+#[serde(tag = "t", rename_all = "camelCase")]
+enum Msg {
+    Ready,
+    Settings { v: Settings },
+    Nudge { b: Option<f64>, k: Option<f64> },
+    ResetOffset,
+    Activate { id: String },
+    Enabled { on: bool },
+    Preview { min: Option<f64> },
+    Autostart { on: bool },
+    ListApps,
+    PickExe,
+    Open,
+    Quit,
+    Hide,
+}
+
+struct App {
+    s: Settings,
+    /// Hand adjustments on top of the schedule, cleared by "back to profile" or a profile change.
+    off_b: f64,
+    off_k: f64,
+    preview: Option<f64>,
+    shown: (f64, f64),
+    applied: (f64, f64),
+    last_apply: Instant,
+    last_tick: Instant,
+    last_push: Instant,
+    save_at: Option<Instant>,
+    animating: bool,
+    /// A state push is waiting for the 30 ms gap; the next push carries settings only if they changed behind the UI's back.
+    push_pending: bool,
+    settings_dirty: bool,
+    /// Profile switched in by the program in front, if one of them lists it.
+    fg: Option<String>,
+    /// The excluded program that is running, if any; the screen stays neutral meanwhile.
+    excluded: Option<String>,
+    last_scan: Instant,
+    /// When the tray popup last opened; the click that opens it can steal focus right back.
+    popup_shown: Instant,
+    autostart: bool,
+    notice: Option<String>,
+    quit: bool,
+
+    proxy: EventLoopProxy<Ev>,
+    ctx: WebContext,
+    main: Option<(WebView, Window)>,
+    popup: (WebView, Window),
+    _tray: TrayIcon,
+    hk: GlobalHotKeyManager,
+    hk_keys: Vec<HotKey>,
+    hk_ids: HashMap<u32, String>,
+    hk_errors: Vec<String>,
+}
+
+fn webview(win: &Window, view: View, proxy: &EventLoopProxy<Ev>, ctx: &mut WebContext) -> WebView {
+    let p = proxy.clone();
+    let init = if view == View::Popup { "window.VIEW='popup'" } else { "window.VIEW='main'" };
+    let wv = WebViewBuilder::new_with_web_context(ctx)
+        .with_html(UI)
+        .with_initialization_script(init)
+        .with_background_color((19, 16, 25, 255))
+        .with_devtools(cfg!(debug_assertions))
+        .with_ipc_handler(move |req| {
+            let _ = p.send_event(Ev::Ipc(req.body().clone()));
+        })
+        .build(win)
+        .expect("the WebView2 runtime is required (it ships with Windows 11)");
+    if let Err(e) = wv.zoom(ZOOM) {
+        eprintln!("ember: could not scale the UI: {e}");
+    }
+    wv
+}
+
+impl App {
+    fn profile(&self) -> &schedule::Profile {
+        self.fg.as_ref().and_then(|id| self.s.profiles.iter().find(|p| &p.id == id)).unwrap_or_else(|| self.s.active_profile())
+    }
+
+    /// Looks at the front window and the running programs; true when either changed what Ember should do.
+    fn scan(&mut self) -> bool {
+        let front = sys::foreground_exe();
+        let fg = match &front {
+            Some(exe) => self.s.profiles.iter().find(|p| p.apps.contains(exe)).map(|p| p.id.clone()),
+            None => self.fg.clone(), // no front window (lock screen, switching): keep what we had
+        };
+        let excluded = if self.s.exclude.is_empty() {
+            None
+        } else {
+            let running = sys::running_exes();
+            self.s.exclude.iter().find(|e| running.contains(*e)).cloned()
+        };
+        let changed = fg != self.fg || excluded != self.excluded;
+        self.fg = fg;
+        self.excluded = excluded;
+        changed
+    }
+
+    fn scheduled(&self) -> (f64, f64) {
+        let m = self.preview.unwrap_or_else(sys::local_minutes);
+        let p = self.profile();
+        (p.b.value_at(m), p.k.value_at(m))
+    }
+
+    fn target(&self) -> (f64, f64) {
+        if !self.s.enabled || self.excluded.is_some() {
+            return (B_MAX, K_MAX);
+        }
+        let (b, k) = self.scheduled();
+        ((b + self.off_b).clamp(B_MIN, B_MAX), (k + self.off_k).clamp(K_MIN, K_MAX))
+    }
+
+    /// Moves the on-screen values toward the target and writes the gamma ramp when something changed.
+    fn tick(&mut self) {
+        let now = Instant::now();
+        let dt = (now - self.last_tick).as_secs_f64().min(0.25);
+        self.last_tick = now;
+        let (tb, tk) = self.target();
+        let tau = self.profile().speed.tau();
+        let a = if tau == 0.0 { 1.0 } else { 1.0 - (-dt / tau).exp() };
+        self.shown.0 += (tb - self.shown.0) * a;
+        self.shown.1 += (tk - self.shown.1) * a;
+        if (tb - self.shown.0).abs() < 0.05 {
+            self.shown.0 = tb;
+        }
+        if (tk - self.shown.1).abs() < 2.0 {
+            self.shown.1 = tk;
+        }
+        self.animating = self.shown != (tb, tk);
+        let moved = (self.shown.0 - self.applied.0).abs() >= 0.02 || (self.shown.1 - self.applied.1).abs() >= 0.5;
+        // Re-applying now and then recovers from drivers, games and other tools resetting the ramp.
+        if moved || now - self.last_apply > Duration::from_secs(5) {
+            gamma::apply(self.shown.0 / 100.0, self.shown.1);
+            self.applied = self.shown;
+            self.last_apply = now;
+        }
+        // Safety net for a focus loss that arrived during the grace period.
+        if self.popup.1.is_visible() && self.popup_shown.elapsed() > POPUP_GRACE && !self.popup.1.is_focused() {
+            self.popup.1.set_visible(false);
+        }
+        if now - self.last_scan >= Duration::from_secs(1) {
+            self.last_scan = now;
+            if self.scan() {
+                self.settings_dirty = true;
+                self.push_pending = true;
+            }
+        }
+        let since_push = now - self.last_push;
+        if self.push_pending && since_push >= PUSH_GAP {
+            let with_settings = std::mem::take(&mut self.settings_dirty);
+            self.push(with_settings);
+        } else if since_push >= Duration::from_secs(1) {
+            self.push(true);
+        }
+        if self.save_at.is_some_and(|t| now >= t) {
+            self.save_at = None;
+            if let Err(e) = schedule::save(&self.s) {
+                eprintln!("ember: could not save settings: {e}");
+                self.notice = Some(format!("Couldn't save your settings: {e}"));
+            }
+        }
+    }
+
+    fn push(&mut self, with_settings: bool) {
+        self.last_push = Instant::now();
+        self.push_pending = false;
+        let (b, k) = self.target();
+        let (sb, sk) = self.scheduled();
+        let state = serde_json::json!({
+            "settings": with_settings.then_some(&self.s),
+            "rt": { "offB": self.off_b, "offK": self.off_k, "b": b, "k": k, "sb": sb, "sk": sk,
+                    "minute": sys::local_minutes(), "preview": self.preview, "effective": self.profile().id, "excluded": self.excluded },
+            "autostart": self.autostart,
+            "errors": self.hk_errors,
+            "notice": self.notice.take(),
+        });
+        let js = format!("window.__push&&window.__push({state})");
+        if let Some((wv, _)) = &self.main {
+            let _ = wv.evaluate_script(&js);
+        }
+        // Also while hidden, so the popup opens already filled in.
+        let _ = self.popup.0.evaluate_script(&js);
+    }
+
+    /// Something changed that the UI may not know about yet.
+    fn changed(&mut self) {
+        self.settings_dirty = true;
+        self.touched();
+    }
+
+    /// Only live values changed (slider, preview); a push follows within one gap.
+    fn touched(&mut self) {
+        self.tick();
+        self.push_pending = true;
+    }
+
+    fn settings_changed(&mut self, hotkeys_differ: bool) {
+        if hotkeys_differ {
+            self.register_hotkeys();
+        }
+        self.save_at = Some(Instant::now() + Duration::from_millis(600));
+        self.changed();
+    }
+
+    fn register_hotkeys(&mut self) {
+        for k in self.hk_keys.drain(..) {
+            let _ = self.hk.unregister(k);
+        }
+        self.hk_ids.clear();
+        self.hk_errors.clear();
+        for (action, combo) in &self.s.hotkeys {
+            if combo.is_empty() {
+                continue;
+            }
+            let registered = combo.parse::<HotKey>().ok().and_then(|h| self.hk.register(h).ok().map(|_| h));
+            match registered {
+                Some(h) => {
+                    self.hk_ids.insert(h.id(), action.clone());
+                    self.hk_keys.push(h);
+                }
+                None => {
+                    eprintln!("ember: could not register {combo} for {action}");
+                    self.hk_errors.push(action.clone());
+                }
+            }
+        }
+    }
+
+    fn nudge(&mut self, db: f64, dk: f64) {
+        let (sb, sk) = self.scheduled();
+        self.off_b = ((sb + self.off_b + db).clamp(B_MIN, B_MAX)) - sb;
+        self.off_k = ((sk + self.off_k + dk).clamp(K_MIN, K_MAX)) - sk;
+    }
+
+    fn cycle_profile(&mut self, step: isize) {
+        let n = self.s.profiles.len() as isize;
+        let i = self.s.profiles.iter().position(|p| p.id == self.s.active).unwrap_or(0) as isize;
+        self.s.active = self.s.profiles[(i + step).rem_euclid(n) as usize].id.clone();
+        self.off_b = 0.0;
+        self.off_k = 0.0;
+        self.settings_changed(false);
+    }
+
+    fn hotkey(&mut self, action: &str) {
+        match action {
+            "toggle" => {
+                self.s.enabled = !self.s.enabled;
+                self.settings_changed(false);
+            }
+            "next" => self.cycle_profile(1),
+            "prev" => self.cycle_profile(-1),
+            "brUp" => self.nudge(BRIGHTNESS_STEP, 0.0),
+            "brDown" => self.nudge(-BRIGHTNESS_STEP, 0.0),
+            "warmer" => self.nudge(0.0, -KELVIN_STEP),
+            "cooler" => self.nudge(0.0, KELVIN_STEP),
+            "reset" => {
+                self.off_b = 0.0;
+                self.off_k = 0.0;
+            }
+            _ => {}
+        }
+        self.changed();
+    }
+
+    fn handle(&mut self, msg: Msg, target: &EventLoopWindowTarget<Ev>) {
+        match msg {
+            Msg::Ready => {}
+            Msg::Settings { v } => {
+                let before = std::mem::replace(&mut self.s, v);
+                self.s.sanitize();
+                if before.active != self.s.active {
+                    self.off_b = 0.0;
+                    self.off_k = 0.0;
+                }
+                if before.hotkeys != self.s.hotkeys {
+                    self.register_hotkeys();
+                }
+                self.save_at = Some(Instant::now() + Duration::from_millis(600));
+                self.touched(); // the UI already has these settings; echoing them back during a drag only adds lag
+                return;
+            }
+            Msg::Nudge { b, k } => {
+                let (sb, sk) = self.scheduled();
+                if let Some(b) = b {
+                    self.off_b = b.clamp(B_MIN, B_MAX) - sb;
+                }
+                if let Some(k) = k {
+                    self.off_k = k.clamp(K_MIN, K_MAX) - sk;
+                }
+                self.touched();
+                return;
+            }
+            Msg::ResetOffset => {
+                self.off_b = 0.0;
+                self.off_k = 0.0;
+            }
+            Msg::Activate { id } => {
+                if self.s.profiles.iter().any(|p| p.id == id) {
+                    self.s.active = id;
+                    self.off_b = 0.0;
+                    self.off_k = 0.0;
+                    self.settings_changed(false);
+                    return;
+                }
+            }
+            Msg::Enabled { on } => {
+                self.s.enabled = on;
+                self.settings_changed(false);
+                return;
+            }
+            Msg::Preview { min } => {
+                self.preview = min;
+                self.touched();
+                return;
+            }
+            Msg::Autostart { on } => {
+                if let Err(e) = sys::set_autostart(on) {
+                    self.notice = Some(e);
+                }
+                self.autostart = sys::autostart_enabled();
+            }
+            Msg::ListApps => {
+                let list: Vec<_> = sys::open_windows().into_iter().map(|(exe, title)| serde_json::json!({ "exe": exe, "title": title })).collect();
+                self.to_main(&format!("window.__apps&&window.__apps({})", serde_json::Value::Array(list)));
+                return;
+            }
+            Msg::PickExe => {
+                let owner = self.main.as_ref().map(|(_, w)| w.hwnd() as isize).unwrap_or(0);
+                let picked = sys::pick_exe(owner);
+                self.to_main(&format!("window.__picked&&window.__picked({})", serde_json::json!(picked)));
+                return;
+            }
+            Msg::Open => self.open_main(target),
+            Msg::Quit => self.quit = true,
+            Msg::Hide => self.popup.1.set_visible(false),
+        }
+        self.changed();
+    }
+
+    fn to_main(&self, js: &str) {
+        if let Some((wv, _)) = &self.main {
+            let _ = wv.evaluate_script(js);
+        }
+    }
+
+    fn open_main(&mut self, target: &EventLoopWindowTarget<Ev>) {
+        self.popup.1.set_visible(false);
+        if let Some((_, win)) = &self.main {
+            win.set_minimized(false);
+            win.set_visible(true);
+            win.set_focus();
+            return;
+        }
+        let win = WindowBuilder::new()
+            .with_title("Ember")
+            .with_inner_size(LogicalSize::new(1176.0 * ZOOM, 905.0 * ZOOM))
+            .with_min_inner_size(LogicalSize::new(780.0 * ZOOM, 560.0 * ZOOM))
+            .with_window_icon(WinIcon::from_rgba(icon_rgba(64), 64, 64).ok())
+            .build(target)
+            .expect("could not create the window");
+        sys::style_window(win.hwnd() as isize, INK_BGR, false);
+        let wv = webview(&win, View::Main, &self.proxy, &mut self.ctx);
+        self.main = Some((wv, win));
+    }
+
+    fn show_popup(&mut self, pos: (f64, f64), size: (f64, f64)) {
+        let win = &self.popup.1;
+        let (w, h) = {
+            let s = win.outer_size();
+            (s.width as f64, s.height as f64)
+        };
+        let monitor = win
+            .available_monitors()
+            .find(|m| {
+                let (p, s) = (m.position(), m.size());
+                pos.0 >= p.x as f64 && pos.0 < (p.x + s.width as i32) as f64 && pos.1 >= p.y as f64 && pos.1 < (p.y + s.height as i32) as f64
+            })
+            .or_else(|| win.primary_monitor());
+        let (mx, my, mw, mh) = monitor
+            .map(|m| (m.position().x as f64, m.position().y as f64, m.size().width as f64, m.size().height as f64))
+            .unwrap_or((0.0, 0.0, 1920.0, 1080.0));
+        // Right edges line up so Quit, the last button, sits right above the tray icon.
+        let x = (pos.0 + size.0 - w + 12.0).clamp(mx + 8.0, mx + mw - w - 8.0);
+        let y = if pos.1 > my + mh / 2.0 { pos.1 - h - 10.0 } else { pos.1 + size.1 + 10.0 };
+        win.set_outer_position(PhysicalPosition::new(x, y));
+        self.popup_shown = Instant::now();
+        win.set_visible(true);
+        win.set_focus();
+        self.push(true);
+    }
+
+    fn on_event(&mut self, ev: Ev, target: &EventLoopWindowTarget<Ev>) {
+        match ev {
+            Ev::Ipc(body) => match serde_json::from_str::<Msg>(&body) {
+                Ok(msg) => self.handle(msg, target),
+                Err(e) => eprintln!("ember: ignored a bad message from the UI: {e}"),
+            },
+            Ev::Hotkey(e) => {
+                if e.state == HotKeyState::Pressed {
+                    if let Some(action) = self.hk_ids.get(&e.id).cloned() {
+                        self.hotkey(&action);
+                    }
+                }
+            }
+            Ev::Tray(TrayIconEvent::Click { button, button_state: MouseButtonState::Up, rect, .. }) => match button {
+                MouseButton::Right => self.show_popup((rect.position.x, rect.position.y), (rect.size.width as f64, rect.size.height as f64)),
+                MouseButton::Left => self.open_main(target),
+                _ => {}
+            },
+            Ev::Tray(_) => {}
+        }
+    }
+
+    fn on_window(&mut self, id: WindowId, event: WindowEvent) {
+        if id == self.popup.1.id() {
+            match event {
+                // Windows often moves focus away again within a few ms of the tray click; that must not close the popup.
+                WindowEvent::Focused(false) if self.popup_shown.elapsed() < POPUP_GRACE => self.popup.1.set_focus(),
+                WindowEvent::Focused(false) | WindowEvent::CloseRequested => self.popup.1.set_visible(false),
+                _ => {}
+            }
+        } else if self.main.as_ref().is_some_and(|(_, w)| w.id() == id) && matches!(event, WindowEvent::CloseRequested) {
+            if self.s.quit_on_close {
+                self.quit = true;
+            }
+            // Closing the window frees its WebView; the app keeps running in the tray.
+            self.main = None;
+            self.preview = None;
+            self.changed();
+        }
+    }
+}
+
+fn main() {
+    // Debug builds may run beside an installed copy so the UI can be tested while the real one keeps running.
+    let dev = cfg!(debug_assertions);
+    if !dev && !sys::single_instance() {
+        return;
+    }
+    std::panic::set_hook(Box::new(|info| {
+        gamma::reset();
+        eprintln!("ember crashed: {info}");
+    }));
+
+    let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    {
+        let p = proxy.clone();
+        TrayIconEvent::set_event_handler(Some(move |e| {
+            let _ = p.send_event(Ev::Tray(e));
+        }));
+        let p = proxy.clone();
+        GlobalHotKeyEvent::set_event_handler(Some(move |e| {
+            let _ = p.send_event(Ev::Hotkey(e));
+        }));
+    }
+
+    let data_dir = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Ember").join(if dev { "webview-dev" } else { "webview" });
+    let mut ctx = WebContext::new(Some(data_dir));
+
+    let popup_win = WindowBuilder::new()
+        .with_title("Ember quick settings")
+        .with_decorations(false)
+        .with_undecorated_shadow(true)
+        .with_always_on_top(true)
+        .with_resizable(false)
+        .with_visible(false)
+        .with_skip_taskbar(true)
+        .with_inner_size(LogicalSize::new(332.0 * ZOOM, 226.0 * ZOOM))
+        .build(&event_loop)
+        .expect("could not create the tray popup");
+    sys::style_window(popup_win.hwnd() as isize, INK_BGR, true);
+    let popup_wv = webview(&popup_win, View::Popup, &proxy, &mut ctx);
+
+    let tray_icon = tray_icon::Icon::from_rgba(icon_rgba(32), 32, 32).expect("tray icon");
+    let tray = TrayIconBuilder::new().with_icon(tray_icon).with_tooltip("Ember").build().expect("could not create the tray icon");
+
+    let settings = schedule::load();
+    let now = Instant::now();
+    let mut app = App {
+        s: settings,
+        off_b: 0.0,
+        off_k: 0.0,
+        preview: None,
+        shown: (B_MAX, K_MAX),
+        applied: (-1.0, -1.0),
+        last_apply: now,
+        last_tick: now,
+        last_push: now,
+        save_at: None,
+        animating: false,
+        push_pending: false,
+        settings_dirty: true,
+        fg: None,
+        excluded: None,
+        last_scan: now,
+        popup_shown: now,
+        autostart: sys::autostart_enabled(),
+        notice: None,
+        quit: false,
+        proxy,
+        ctx,
+        main: None,
+        popup: (popup_wv, popup_win),
+        _tray: tray,
+        hk: GlobalHotKeyManager::new().expect("could not start the hotkey manager"),
+        hk_keys: vec![],
+        hk_ids: HashMap::new(),
+        hk_errors: vec![],
+    };
+    app.register_hotkeys();
+    app.shown = app.target(); // start at the right level instead of fading in from neutral
+    let start_hidden = std::env::args().any(|a| a == "--tray");
+    let mut first = true;
+
+    event_loop.run(move |event, target, flow| {
+        if first {
+            first = false;
+            if !start_hidden {
+                app.open_main(target);
+            }
+        }
+        match event {
+            Event::UserEvent(ev) => app.on_event(ev, target),
+            Event::WindowEvent { window_id, event, .. } => app.on_window(window_id, event),
+            Event::LoopDestroyed => gamma::reset(),
+            _ => {}
+        }
+        app.tick();
+        *flow = if app.quit {
+            gamma::reset();
+            ControlFlow::Exit
+        } else {
+            let wait = if app.animating || app.push_pending { 16 } else { 250 };
+            ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(wait))
+        };
+    });
+}
