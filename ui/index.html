@@ -118,7 +118,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 #undo { position: relative; touch-action: none; }
 .ico .ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke: var(--amber); stroke-width: 2.5; stroke-linecap: round; pointer-events: none; opacity: 0; }
 .ring circle { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .2s; }
-#undo.holding .ring { opacity: 1; } #undo.holding .ring circle { stroke-dashoffset: 0; transition: stroke-dashoffset 1.5s linear; }
+#undo.holding .ring { opacity: 1; } #undo.holding .ring circle { stroke-dashoffset: 0; transition: stroke-dashoffset .75s linear; }
 #undo.holding { color: var(--amber); }
 .holdtip { position: absolute; top: calc(100% + 6px); left: 50%; transform: translate(-50%, -3px); padding: 4px 10px; border-radius: 8px; background: #fff; color: #231a10; font-size: 15px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; z-index: 5; }
 #undo:not(:disabled):hover .holdtip, #undo:not(:disabled):focus-visible .holdtip { opacity: 1; transform: translate(-50%, 0); }
@@ -207,6 +207,12 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .paused .pt { overflow: hidden; text-overflow: ellipsis; }
 .paused .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #e07f75; }
 .paused.hide { display: none; }
+/* Shown in the tray menu while a program in front has switched the profile: a dark green next to the red "Paused". */
+.paused.auto { background: color-mix(in srgb, #4f9a6c 16%, var(--panel2)); border-color: color-mix(in srgb, #4f9a6c 45%, transparent); color: #8fcaa4; }
+.paused.auto .dot { background: #5fae7e; }
+.drow .run { flex: none; display: none; align-items: center; gap: 6px; margin-left: auto; margin-right: 8px; color: #8fcaa4; font-size: 14px; }
+.drow .run::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #5fae7e; }
+.drow.on .run { display: flex; }
 
 @media (max-width: 1000px) { .now { grid-template-columns: 1fr 1fr; } .now .speed { grid-column: 1 / -1; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
@@ -243,7 +249,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 
   <div class="only-popup pc"><div class="row"><span class="name">Brightness</span><span class="val num" data-bval>100%</span></div><div class="slider" data-bslider></div></div>
   <div class="only-popup pc"><div class="row"><span class="name">Temperature</span><span class="val num" data-kval>6500 K</span></div><div class="slider" data-kslider></div></div>
-  <div class="pfoot only-popup"><button class="open-btn" id="open">Open</button><div class="paused hide" data-paused role="status"><span class="dot"></span><span class="pt"></span></div><div class="adjusted hide" data-adjusted><button data-reset>Back to profile</button></div><button id="quit">Quit</button></div>
+  <div class="pfoot only-popup"><button class="open-btn" id="open">Open</button><div class="paused hide" data-paused role="status"><span class="dot"></span><span class="pt"></span></div><div class="paused auto hide" data-auto role="status"><span class="dot"></span><span class="pt">Auto switched</span></div><div class="adjusted hide" data-adjusted><button data-reset>Back to profile</button></div><button id="quit">Quit</button></div>
 
   <section class="card schedule only-main" id="schedule">
     <div class="sched-head">
@@ -377,7 +383,11 @@ function applyState() {
   const adj = Math.abs(rt.offB) > .5 || Math.abs(rt.offK) > 10;
   const ex = rt.excluded;   // the excluded program that is running, or null
   // The tray menu only has room for the word; the program name is in its tooltip.
-  $$("[data-adjusted]").forEach(e => e.classList.toggle("hide", !adj || !!ex));
+  // The tray menu shows one status at a time: paused, then auto switched, then adjusted.
+  const auto = rt.auto && !ex;
+  $("[data-auto]").forEach(e => { e.classList.toggle("hide", !auto); if (auto) e.title = "A program in front switched to " + (S.settings.profiles.find(p => p.id === rt.effective)?.name || "its profile"); });
+  $("[data-adjusted]").forEach(e => e.classList.toggle("hide", !adj || !!ex || (auto && !!e.closest(".pfoot"))));
+  renderAppsCount(); $(".drow[data-exe]").forEach(r => r.classList.toggle("on", isRunning(r.dataset.exe)));
   $$("[data-paused]").forEach(e => { e.classList.toggle("hide", !ex); if (ex) { $(".pt", e).textContent = e.closest(".pfoot") ? "Paused" : "Paused for " + pretty(ex); e.title = "Ember is off while " + ex + " runs"; } });
   $$("[data-power]").forEach(e => { e.setAttribute("aria-checked", on); $(".lbl", e).textContent = on ? "On" : "Off"; });
   $("#app").classList.toggle("off", !on);
@@ -468,7 +478,7 @@ function renderHeader() {
   const p = profile(), n = $("#pname");
   if (document.activeElement !== n) n.textContent = p.name;
   $("#link").setAttribute("aria-pressed", p.linked);
-  const na = (p.apps || []).length; $("#apps").setAttribute("aria-pressed", na > 0); $("#apps .cnt").textContent = na || "";
+  renderAppsCount();
   renderHist();
   const sp = p.speed || "normal", seg = $("#speed");
   $$("button", seg).forEach((b, i) => { const on = b.dataset.s === sp; b.setAttribute("aria-checked", on); if (on) seg.style.setProperty("--i", i); });
@@ -480,7 +490,7 @@ $("#rename")?.addEventListener("click", () => { const n = $("#pname"); n.focus()
 { // A click undoes one step; holding for 1.5 s undoes everything.
   const u = $("#undo"); let timer = 0, held = false;
   const stop = () => { clearTimeout(timer); u.classList.remove("holding"); };
-  u.addEventListener("pointerdown", e => { if (e.button) return; held = false; u.classList.add("holding"); timer = setTimeout(() => { held = true; stop(); stepHist(-1, true); }, 1500); });
+  u.addEventListener("pointerdown", e => { if (e.button) return; held = false; u.classList.add("holding"); timer = setTimeout(() => { held = true; stop(); stepHist(-1, true); }, 750); });
   for (const t of ["pointerup", "pointerleave", "pointercancel"]) u.addEventListener(t, stop);
   u.addEventListener("click", e => { if (!(held && e.detail)) stepHist(-1); });
 } $("#redo")?.addEventListener("click", () => stepHist(1));
@@ -766,11 +776,19 @@ function dlgAdd(exe) {
   if (dlg.kind === "apps") snap();
   l.push(exe); queueSettings(); dlgRender();
 }
+const isRunning = exe => (S.rt?.running || []).includes(exe);
+/* "running/listed" on the Apps chip, e.g. 1/2 while one of the two programs runs. */
+function renderAppsCount() {
+  const b = $("#apps"); if (!b || !S.settings) return;
+  const apps = profile().apps || [], n = apps.length, on = apps.filter(isRunning).length;
+  b.setAttribute("aria-pressed", n > 0); $(".cnt", b).textContent = n ? on + "/" + n : "";
+  b.title = n ? on + " of " + n + " programs running" : "Use this profile while certain programs are in front";
+}
 function dlgRender() {
   const l = dlgList(), added = $("#dAdded"), run = $("#dRun");
   added.innerHTML = l.length ? "" : '<div class="dlg-empty">Nothing added yet.</div>';
   l.forEach(exe => {
-    const r = document.createElement("div"); r.className = "drow"; r.innerHTML = '<span class="t"></span><button aria-label="Remove">' + X + "</button>";
+    const r = document.createElement("div"); r.className = "drow" + (isRunning(exe) ? " on" : ""); r.dataset.exe = exe; r.innerHTML = '<span class="t"></span><span class="run">Running</span><button aria-label="Remove">' + X + "</button>";
     $(".t", r).textContent = pretty(exe); $("button", r).addEventListener("click", () => { if (dlg.kind === "apps") snap(); l.splice(l.indexOf(exe), 1); queueSettings(); dlgRender(); });
     added.appendChild(r);
   });

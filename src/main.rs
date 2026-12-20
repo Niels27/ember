@@ -79,6 +79,8 @@ struct App {
     fg: Option<String>,
     /// The excluded program that is running, if any; the screen stays neutral meanwhile.
     excluded: Option<String>,
+    /// Programs on any Apps or exclude list that are running now, for the counters in the UI.
+    apps_running: Vec<String>,
     last_scan: Instant,
     /// When the tray popup last opened; the click that opens it can steal focus right back.
     popup_shown: Instant,
@@ -128,15 +130,16 @@ impl App {
             Some(exe) => self.s.profiles.iter().find(|p| p.apps.contains(exe)).map(|p| p.id.clone()),
             None => self.fg.clone(), // no front window (lock screen, switching): keep what we had
         };
-        let excluded = if self.s.exclude.is_empty() {
-            None
-        } else {
-            let running = sys::running_exes();
-            self.s.exclude.iter().find(|e| running.contains(*e)).cloned()
-        };
-        let changed = fg != self.fg || excluded != self.excluded;
+        let listed = self.s.profiles.iter().flat_map(|p| &p.apps).chain(&self.s.exclude);
+        let running = if self.s.exclude.is_empty() && listed.clone().next().is_none() { Default::default() } else { sys::running_exes() };
+        let excluded = self.s.exclude.iter().find(|e| running.contains(*e)).cloned();
+        let mut apps_running: Vec<String> = listed.filter(|e| running.contains(*e)).cloned().collect();
+        apps_running.sort();
+        apps_running.dedup();
+        let changed = fg != self.fg || excluded != self.excluded || apps_running != self.apps_running;
         self.fg = fg;
         self.excluded = excluded;
+        self.apps_running = apps_running;
         changed
     }
 
@@ -213,7 +216,8 @@ impl App {
         let state = serde_json::json!({
             "settings": with_settings.then_some(&self.s),
             "rt": { "offB": self.off_b, "offK": self.off_k, "b": b, "k": k, "sb": sb, "sk": sk,
-                    "minute": sys::local_minutes(), "preview": self.preview, "effective": self.profile().id, "excluded": self.excluded },
+                    "minute": sys::local_minutes(), "preview": self.preview, "effective": self.profile().id, "excluded": self.excluded,
+                    "auto": self.fg.as_ref().is_some_and(|id| *id != self.s.active), "running": self.apps_running },
             "autostart": self.autostart,
             "errors": self.hk_errors,
             "notice": self.notice.take(),
@@ -537,6 +541,7 @@ fn main() {
         settings_dirty: true,
         fg: None,
         excluded: None,
+        apps_running: Vec::new(),
         last_scan: now,
         popup_shown: now,
         autostart: sys::autostart_enabled(),
