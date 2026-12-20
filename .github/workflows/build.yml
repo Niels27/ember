@@ -45,4 +45,13 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME dist/Ember.exe dist/SHA256SUMS.txt --generate-notes
+        # A tag created with "git tag -a vX.Y.Z -m important" marks the release important: the app then prompts users
+        # to update instead of only showing it in its menus.
+        run: |
+          $ref = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$env:GITHUB_REF_NAME" | ConvertFrom-Json
+          $notes = @()
+          if ($ref.object.type -eq 'tag') {
+            $tag = gh api "repos/$env:GITHUB_REPOSITORY/git/tags/$($ref.object.sha)" | ConvertFrom-Json
+            if ($tag.message -match '(?im)^important\s*$') { $notes = '--notes', '<!-- important -->' }
+          }
+          gh release create $env:GITHUB_REF_NAME dist/Ember.exe dist/SHA256SUMS.txt --generate-notes @notes

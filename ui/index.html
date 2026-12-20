@@ -98,7 +98,8 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .sched-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .ctl.speed .row { margin-bottom: 10px; }
 .sched-head h2 { font-size: 23px; font-weight: 600; outline: none; border-radius: 6px; padding: 0 4px; margin-left: -4px; cursor: text; max-width: 380px; white-space: nowrap; overflow: hidden; }
-.sched-head h2:hover { background: rgba(255,255,255,.05); } .sched-head h2:focus { background: rgba(255,255,255,.08); user-select: text; -webkit-user-select: text; }
+.sched-head h2 { text-decoration: underline dashed color-mix(in srgb, var(--faint) 70%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 6px; }
+.sched-head h2:hover { background: rgba(255,255,255,.05); text-decoration-color: var(--dim); } .sched-head h2:focus { text-decoration: none; } .sched-head h2:focus { background: rgba(255,255,255,.08); user-select: text; -webkit-user-select: text; }
 .sched-head .sub { color: var(--faint); font-size: 16px; }
 .sched-tools { display: flex; gap: 8px; align-items: center; }
 .chip { height: 30px; padding: 0 12px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); color: var(--dim); font-size: 16.5px; display: flex; gap: 7px; align-items: center; transition: background .2s, color .2s, border-color .2s; }
@@ -123,7 +124,8 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .holdtip { position: absolute; top: calc(100% + 6px); left: 50%; transform: translate(-50%, -3px); padding: 4px 10px; border-radius: 8px; background: #fff; color: #231a10; font-size: 15px; font-weight: 600; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; z-index: 5; }
 #undo:not(:disabled):hover .holdtip, #undo:not(:disabled):focus-visible .holdtip { opacity: 1; transform: translate(-50%, 0); }
 .hist { display: flex; gap: 2px; margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--line); }
-.chart + .chart { margin-top: 22px; }
+.chart + .linkrow + .chart { margin-top: 22px; }
+.linkrow { position: relative; height: 0; z-index: 3; } .linkrow #link { position: absolute; right: 0; top: 22px; }
 .hit circle { cursor: move; }
 .arr { fill: none; stroke: rgba(255,255,255,.55); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; opacity: .5; transition: opacity .2s; }
 .lvlg:hover .arr, .lvlg:focus-within .arr { opacity: 1; }
@@ -174,7 +176,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 380px; max-width: 100%; z-index: 6; background: #181420; border-left: 1px solid var(--line); padding: 18px 22px; overflow-y: auto; transform: translateX(104%); transition: transform .5s cubic-bezier(.2, .9, .25, 1); box-shadow: -30px 0 60px rgba(0,0,0,.4); }
 .open .scrim { opacity: 1; pointer-events: auto; } .open .drawer { transform: none; }
 .drawer h2 { font-size: 23px; font-weight: 600; } .drawer .lead { color: var(--dim); font-size: 16.5px; margin: 4px 0 14px; }
-.drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 16px 0 4px; }
+.drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 11px 0 4px; }
 .dh { display: flex; justify-content: space-between; align-items: center; }
 .krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .krow .lab { font-size: 17.5px; } .krow .err { color: var(--bad); font-size: 16px; }
@@ -216,6 +218,17 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .paused .pt { overflow: hidden; text-overflow: ellipsis; }
 .paused .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #e07f75; }
 .paused.hide { display: none; }
+/* A newer version: amber, the app's accent, and clickable. */
+.paused.upd { cursor: pointer; background: color-mix(in srgb, var(--amber) 15%, var(--panel2)); border-color: color-mix(in srgb, var(--amber) 45%, transparent); color: var(--amber); }
+.paused.upd svg { width: 15px; height: 15px; flex: none; }
+#gear { position: relative; }
+#gear.has-update::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--panel2); }
+.chip.accent { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); background: color-mix(in srgb, var(--amber) 12%, var(--panel2)); }
+.chip:disabled { opacity: .6; cursor: default; }
+.dlg-check { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 15px; margin-top: 4px; } .dlg-check input { accent-color: var(--amber); width: 16px; height: 16px; }
+.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--amber); font-size: 16px; text-decoration: underline; cursor: pointer; }
+.linkish.small { font-size: 14px; } .linkish:disabled { color: var(--faint); text-decoration: none; cursor: default; }
 /* Shown in the tray menu while a program in front has switched the profile: a dark green next to the red "Paused". */
 .paused.auto { background: color-mix(in srgb, #4f9a6c 16%, var(--panel2)); border-color: color-mix(in srgb, #4f9a6c 45%, transparent); color: #8fcaa4; }
 .paused.auto .dot { background: #5fae7e; }
@@ -259,20 +272,19 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 
   <div class="only-popup pc"><div class="row"><span class="name">Brightness</span><span class="val num" data-bval>100%</span></div><div class="slider" data-bslider></div></div>
   <div class="only-popup pc"><div class="row"><span class="name">Temperature</span><span class="val num" data-kval>6500 K</span></div><div class="slider" data-kslider></div></div>
-  <div class="pfoot only-popup"><button class="open-btn" id="open">Open</button><div class="paused hide" data-paused role="status"><span class="dot"></span><span class="pt"></span></div><div class="paused auto hide" data-auto role="status"><span class="dot"></span><span class="pt">Auto switched</span></div><div class="adjusted hide" data-adjusted><button data-reset>Back to profile</button></div><button id="quit">Quit</button></div>
+  <div class="pfoot only-popup"><button class="open-btn" id="open">Open</button><div class="paused hide" data-paused role="status"><span class="dot"></span><span class="pt"></span></div><div class="paused auto hide" data-auto role="status"><span class="dot"></span><span class="pt">Auto switched</span></div><div class="adjusted hide" data-adjusted><button data-reset>Back to profile</button></div><button class="paused upd hide" data-upd><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6"/></svg><span class="pt">Update</span></button><button id="quit">Quit</button></div>
 
   <section class="card schedule only-main" id="schedule">
     <div class="sched-head">
       <div class="namebox"><h2 id="pname" contenteditable="plaintext-only" spellcheck="false" aria-label="Profile name. Click to rename."></h2>
-        <button class="ico" id="rename" aria-label="Rename profile" title="Rename"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></button>
         <span class="hist"><button class="ico" id="undo" aria-label="Undo. Hold to undo all." disabled><svg class="ring" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" pathLength="1"/></svg><span class="holdtip" aria-hidden="true">Hold to undo all</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button class="ico" id="redo" aria-label="Redo" title="Redo (Ctrl+Y)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span></div>
       <div class="sched-tools">
-        <button class="chip" id="smart" title="Set the fades from your local sunset, the season and where you are"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Auto set</span></button>
+        <button class="chip" id="smart" title="Set the fades from your local sunset, the season and where you are"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Auto</span></button>
         <button class="chip" id="apps" title="Use this profile while certain programs are in front"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg><span>Apps</span><b class="cnt"></b></button>
-        <button class="chip round" id="link" aria-pressed="true" aria-label="Use the same times for brightness and color temperature" title="Same times for brightness and color temperature"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
       </div>
     </div>
     <div class="chart" id="chartB"><span class="ttl">Brightness</span><div class="lv"></div><div class="tip"></div></div>
+    <div class="linkrow"><button class="chip round" id="link" aria-pressed="true" aria-label="Use the same times for brightness and color temperature" title="Same times for brightness and color temperature"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button></div>
     <div class="chart" id="chartK"><span class="ttl">Temperature</span><div class="lv"></div><div class="tip"></div></div>
   </section>
 
@@ -285,6 +297,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
     <div class="krow"><span class="lab">Start with Windows<br><span style="color:var(--faint);font-size:14px">Runs quietly in the tray</span></span><button class="switch" id="auto" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
     <div class="krow"><span class="lab">Close button quits<br><span style="color:var(--faint);font-size:14px">Off keeps Ember running in the tray</span></span><button class="switch" id="quitclose" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
     <div class="krow"><span class="lab">Exclude programs<br><span style="color:var(--faint);font-size:14px">Ember pauses while they run</span></span><button class="chip" id="excl"><span>Choose</span></button></div>
+    <div class="krow"><span class="lab">Check for updates daily<br><span style="color:var(--faint);font-size:14px"><span id="updState" aria-disabled="true"></span> · <button class="linkish small" id="updBtn">Check for updates…</button></span></span><button class="switch" id="chkupd" role="switch" aria-checked="true"><span class="knob"></span><span class="lbl">On</span></button></div>
   </aside>
 </div>
 <div class="toast" id="toast" role="status"></div>
@@ -334,7 +347,9 @@ let S = { settings: null, rt: { b: 100, k: 6500, sb: 100, sk: 6500, offB: 0, off
 const send = m => window.ipc ? window.ipc.postMessage(JSON.stringify(m)) : mock(m);
 let lastEdit = -1e9, lastTouch = -1e9, sendQueued = false;
 const queueSettings = () => { lastEdit = performance.now(); if (sendQueued) return; sendQueued = true; requestAnimationFrame(() => { sendQueued = false; send({ t: "settings", v: S.settings }); }); };
-const profile = () => S.settings.profiles.find(p => p.id === S.settings.active) || S.settings.profiles[0];
+/* The profile on screen: the one a program in front switched to, otherwise the one picked. Edits go to it too. */
+const shownId = () => (S.rt?.auto && !S.rt.excluded ? S.rt.effective : S.settings.active);
+const profile = () => S.settings.profiles.find(p => p.id === shownId()) || S.settings.profiles.find(p => p.id === S.settings.active) || S.settings.profiles[0];
 
 /* ---------- undo / redo: kept per profile for this session ---------- */
 const HIST = {};
@@ -405,6 +420,7 @@ function applyState() {
   const shownP = S.settings.profiles.find(p => p.id === (rt.auto && !ex ? rt.effective : S.settings.active));
   if (VIEW === "popup" && shownP) $("#pCur").textContent = shownP.name;   // the tray names the profile that is applied
   $$(".tile[data-id]").forEach(t => { const on = rt.auto && !ex && t.dataset.id === rt.effective, tag = $(".auto-tag", t); if (on && !tag) t.insertAdjacentHTML("beforeend", '<span class="auto-tag" title="Switched to by a program in front">Auto</span>'); else if (!on && tag) tag.remove(); });
+  renderUpdate(auto || (adj && !ex) || !!ex);
   renderAppsCount(); $$(".drow[data-exe]").forEach(r => r.classList.toggle("on", isRunning(r.dataset.exe)));
   $$("[data-paused]").forEach(e => { e.classList.toggle("hide", !ex); if (ex) { $(".pt", e).textContent = e.closest(".pfoot") ? "Paused" : "Paused for " + pretty(ex); e.title = "Ember is off while " + ex + " runs"; } });
   $$("[data-power]").forEach(e => { e.setAttribute("aria-checked", on); $(".lbl", e).textContent = on ? "On" : "Off"; });
@@ -504,7 +520,6 @@ function renderHeader() {
 $$("#speed button").forEach(b => b.addEventListener("click", () => { snap(); profile().speed = b.dataset.s; queueSettings(); renderHeader(); }));
 $("#pname")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } if (e.key === "Escape") { e.target.textContent = profile().name; e.target.blur(); } });
 $("#pname")?.addEventListener("blur", e => { const t = e.target.textContent.trim().slice(0, 24); if (t && t !== profile().name) { snap(); profile().name = uniqueName(t, profile().id); queueSettings(); renderTiles(); } e.target.textContent = profile().name; });
-$("#rename")?.addEventListener("click", () => { const n = $("#pname"); n.focus(); document.getSelection().selectAllChildren(n); });
 { // A click undoes one step; holding for 1.5 s undoes everything.
   const u = $("#undo"); let timer = 0, held = false;
   const stop = () => { clearTimeout(timer); u.classList.remove("holding"); };
@@ -560,7 +575,7 @@ function smartSchedule(lat, lon, date) {
 $("#smart")?.addEventListener("click", async e => {
   const btn = e.currentTarget, label = $("span", btn); btn.classList.add("busy"); label.textContent = "Locating…";
   const loc = await locate(), r = smartSchedule(loc.lat, loc.lon, new Date());
-  btn.classList.remove("busy"); label.textContent = "Auto set";
+  btn.classList.remove("busy"); label.textContent = "Auto";
   snap(); const p = profile(); p.b = r.b; p.k = r.k; p.linked = true; delete linkBak[p.id];
   queueSettings(); renderHeader(); renderTiles(); tweenTo(p);
   toast("Sunset is around " + fmtT(r.sunset) + " " + (loc.exact ? "at your location" : "(estimated from your time zone)") + ". Fades set to match.", true);
@@ -884,6 +899,37 @@ const openDrawer = () => { $("#app").classList.add("open"); renderKeys(); }, clo
 $("#gear")?.addEventListener("click", openDrawer); $("#scrim")?.addEventListener("click", closeDrawer); $("#closeDrawer")?.addEventListener("click", closeDrawer);
 $("#auto")?.addEventListener("click", () => send({ t: "autostart", on: !S.autostart }));
 $("#quitclose")?.addEventListener("click", () => { S.settings.quitOnClose = !S.settings.quitOnClose; queueSettings(); renderKeys(); });
+/* ---------- updates ---------- */
+let updPrompted = false;   // an important release prompts at most once per session
+const updInfo = () => S.update?.available || null;
+function renderUpdate(trayBusy) {
+  const u = S.update; if (!u) return;
+  const a = u.available, busy = u.busy;
+  $("#gear")?.classList.toggle("has-update", !!a);
+  $$("[data-upd]").forEach(e => { e.classList.toggle("hide", !a || trayBusy); if (a) { $(".pt", e).textContent = busy === "downloading" ? "Updating…" : "Update to " + a.version; e.title = "Download and install Ember " + a.version; } });
+  if (VIEW !== "main") return;
+  const c = $("#chkupd"), on = S.settings.checkUpdates !== false; c.setAttribute("aria-checked", on); $(".lbl", c).textContent = on ? "On" : "Off";
+  $("#updState").textContent = "Ember " + u.current;
+  const b = $("#updBtn"); b.disabled = !!busy;
+  b.textContent = busy === "checking" ? "Checking…" : busy === "downloading" ? "Downloading…" : a ? "Update to version " + a.version + "…" : "Check for updates…";
+  if (a?.important && !a.skipped && !updPrompted && !dlg && !$("#app").classList.contains("open") && document.hasFocus()) promptUpdate(a);
+}
+function promptUpdate(a) {
+  updPrompted = true;
+  const el = document.createElement("div"); el.className = "dlg-wrap";
+  el.innerHTML = '<div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="updT"><div class="dlg-h"><h3 id="updT"></h3></div><p class="dlg-p">This release fixes something you should have. <button class="linkish" id="updNews">See what\'s new</button></p><label class="dlg-check"><input type="checkbox" id="updSkip"> Don\'t remind me about this version</label><div class="dlg-actions"><button class="chip" id="updLater">Later</button><button class="chip accent" id="updNow">Update now</button></div></div>';
+  $("h3", el).textContent = "Ember " + a.version + " is available";
+  document.body.appendChild(el); dlg = { el, kind: "update" };
+  const close = () => { if ($("#updSkip", el).checked) send({ t: "skipUpdate", version: a.version }); dlg = null; el.classList.remove("in"); setTimeout(() => el.remove(), 260); };
+  $("#updNews", el).addEventListener("click", () => send({ t: "openUpdatePage" }));
+  $("#updLater", el).addEventListener("click", close);
+  $("#updNow", el).addEventListener("click", () => { close(); send({ t: "installUpdate" }); });
+  requestAnimationFrame(() => { el.classList.add("in"); $("#updNow", el).focus(); });
+}
+$("#chkupd")?.addEventListener("click", () => { S.settings.checkUpdates = S.settings.checkUpdates === false; queueSettings(); applyState(); });
+$("#updBtn")?.addEventListener("click", () => send({ t: updInfo() ? "installUpdate" : "checkUpdate" }));
+$$("[data-upd]").forEach(e => e.addEventListener("click", () => send({ t: "installUpdate" })));
+
 let toastT; function toast(t, info) { const el = $("#toast"); el.textContent = t; el.classList.toggle("info", !!info); el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), info ? 5200 : 3600); }
 
 /* ---------- wiring ---------- */
@@ -897,11 +943,12 @@ let first = true;
 window.__push = st => {
   // Settings arrive only when something other than this window changed them; recent local edits always win.
   const keepSettings = !st.settings || (performance.now() - lastEdit < 1500 && S.settings);
-  const settings = keepSettings ? S.settings : st.settings;
+  const settings = keepSettings ? S.settings : st.settings, was = S.settings && shownId();
   S = { ...S, ...st, settings, rt: scrubbing ? S.rt : st.rt };
+  if (was && was !== shownId() && !drag && VIEW === "main") tweenTo(profile());   // an auto switch moves the graphs like a click would
   if (first) { first = false; syncV(); }
   else if (!keepSettings && !drag && !tweenRaf) syncV();
-  if (st.notice) toast(st.notice);
+  if (st.notice) toast(st.notice, st.noticeInfo);
   renderTiles();
   if (VIEW === "main") { renderHeader(); if ($("#app").classList.contains("open") && !listening) renderKeys(); }
   applyState();

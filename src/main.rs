@@ -4,6 +4,7 @@ mod gamma;
 mod icon;
 mod schedule;
 mod sys;
+mod update;
 
 use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use icon::icon_rgba;
@@ -27,6 +28,10 @@ const KELVIN_STEP: f64 = 200.0;
 const ZOOM: f64 = 0.77;
 const POPUP_GRACE: Duration = Duration::from_millis(500);
 const PUSH_GAP: Duration = Duration::from_millis(30);
+/// The first automatic update check waits this long after startup, then the timer looks again every hour.
+const UPDATE_FIRST: Duration = Duration::from_secs(30);
+const UPDATE_RETRY: Duration = Duration::from_secs(3600);
+const DAY_SECS: u64 = 24 * 3600;
 
 #[derive(Clone, Copy, PartialEq)]
 enum View {
@@ -38,6 +43,9 @@ enum Ev {
     Ipc(String),
     Tray(TrayIconEvent),
     Hotkey(GlobalHotKeyEvent),
+    /// Result of an update check; `manual` when the user asked for it.
+    UpdateChecked { result: Result<Option<update::Release>, String>, manual: bool },
+    UpdateDownloaded(Result<std::path::PathBuf, update::DownloadError>),
 }
 
 /// Messages from the web UI.
@@ -54,6 +62,12 @@ enum Msg {
     Autostart { on: bool },
     ListApps,
     PickExe,
+    CheckUpdate,
+    InstallUpdate,
+    /// "Don't remind me about this version" in the important-update prompt.
+    SkipUpdate { version: String },
+    /// The release page of the available update, for what is new.
+    OpenUpdatePage,
     Open,
     Quit,
     Hide,
@@ -86,7 +100,14 @@ struct App {
     popup_shown: Instant,
     autostart: bool,
     notice: Option<String>,
+    /// The notice is news, not an error, and shows in the calm style.
+    notice_info: bool,
     quit: bool,
+    started: Instant,
+    upd: update::State,
+    /// "checking" or "downloading" while a background update job runs.
+    upd_busy: Option<&'static str>,
+    upd_tried: Option<Instant>,
 
     proxy: EventLoopProxy<Ev>,
     ctx: WebContext,
@@ -165,6 +186,9 @@ impl App {
     /// Moves the on-screen values toward the target and writes the gamma ramp when something changed.
     fn tick(&mut self) {
         let now = Instant::now();
+        if self.update_due(now) {
+            self.check_update(false);
+        }
         let dt = (now - self.last_tick).as_secs_f64().min(0.25);
         self.last_tick = now;
         let (tb, tk) = self.target();
@@ -224,8 +248,14 @@ impl App {
                     "minute": sys::local_minutes(), "preview": self.preview, "effective": self.profile().id, "excluded": self.excluded,
                     "auto": self.auto_id().is_some_and(|id| *id != self.s.active), "running": self.apps_running },
             "autostart": self.autostart,
+            "update": {
+                "current": update::current(),
+                "available": self.upd.release.as_ref().map(|r| serde_json::json!({ "version": r.version, "important": r.important, "skipped": r.version == self.upd.skip, "page": r.page })),
+                "busy": self.upd_busy,
+            },
             "errors": self.hk_errors,
             "notice": self.notice.take(),
+            "noticeInfo": std::mem::take(&mut self.notice_info),
         });
         let js = format!("window.__push&&window.__push({state})");
         if let Some((wv, _)) = &self.main {
@@ -383,6 +413,17 @@ impl App {
                 self.to_main(&format!("window.__picked&&window.__picked({})", serde_json::json!(picked)));
                 return;
             }
+            Msg::CheckUpdate => self.check_update(true),
+            Msg::InstallUpdate => self.download_update(),
+            Msg::SkipUpdate { version } => {
+                self.upd.skip = version;
+                self.save_update_state();
+            }
+            Msg::OpenUpdatePage => {
+                if let Some(r) = &self.upd.release {
+                    update::open_page(&r.page);
+                }
+            }
             Msg::Open => self.open_main(target),
             Msg::Quit => self.quit = true,
             Msg::Hide => self.popup.1.set_visible(false),
@@ -442,8 +483,107 @@ impl App {
         self.push(true);
     }
 
+    /// Automatic checks: on by default, at most once a day, first 30 s after startup, retried hourly after a failure.
+    fn update_due(&self, now: Instant) -> bool {
+        self.s.check_updates
+            && self.upd_busy.is_none()
+            && now - self.started >= UPDATE_FIRST
+            && self.upd_tried.is_none_or(|t| now - t >= UPDATE_RETRY)
+            && update::unix_now().saturating_sub(self.upd.last_check) >= DAY_SECS
+    }
+
+    fn check_update(&mut self, manual: bool) {
+        if self.upd_busy.is_some() {
+            return;
+        }
+        self.upd_busy = Some("checking");
+        self.upd_tried = Some(Instant::now());
+        let p = self.proxy.clone();
+        std::thread::spawn(move || {
+            let _ = p.send_event(Ev::UpdateChecked { result: update::check(), manual });
+        });
+    }
+
+    fn download_update(&mut self) {
+        let Some(release) = self.upd.release.clone() else { return };
+        if self.upd_busy.is_some() {
+            return;
+        }
+        self.upd_busy = Some("downloading");
+        let p = self.proxy.clone();
+        std::thread::spawn(move || {
+            let result = std::env::current_exe().map_err(|e| update::DownloadError::Other(e.to_string())).and_then(|exe| update::download(&release, &exe));
+            let _ = p.send_event(Ev::UpdateDownloaded(result));
+        });
+    }
+
+    fn save_update_state(&mut self) {
+        if let Err(e) = update::save_state(&self.upd) {
+            eprintln!("ember: could not save the update state: {e}");
+        }
+    }
+
+    /// Swaps the verified download in, starts it and quits; it waits for this process to exit before it takes over.
+    fn finish_update(&mut self, new: &std::path::Path) {
+        let result = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| {
+            update::install(new, &exe)?;
+            let mut cmd = std::process::Command::new(&exe);
+            cmd.arg(update::AFTER_UPDATE_ARG).arg(std::process::id().to_string());
+            if self.main.is_none() {
+                cmd.arg("--tray");
+            }
+            cmd.spawn().map(|_| ()).map_err(|e| format!("Could not start the new version: {e}"))
+        });
+        match result {
+            Ok(()) => self.quit = true,
+            Err(e) => {
+                eprintln!("ember: update failed: {e}");
+                self.notice = Some(format!("Couldn't install the update: {e}"));
+            }
+        }
+    }
+
     fn on_event(&mut self, ev: Ev, target: &EventLoopWindowTarget<Ev>) {
         match ev {
+            Ev::UpdateChecked { result, manual } => {
+                self.upd_busy = None;
+                match result {
+                    Ok(release) => {
+                        if manual && release.is_none() {
+                            self.notice = Some(format!("Ember {} is the latest version.", update::current()));
+                            self.notice_info = true;
+                        }
+                        self.upd.release = release;
+                        self.upd.last_check = update::unix_now();
+                        self.save_update_state();
+                    }
+                    Err(e) => {
+                        eprintln!("ember: update check failed: {e}");
+                        if manual {
+                            self.notice = Some(format!("Couldn't check for updates: {e}"));
+                        }
+                    }
+                }
+                self.changed();
+            }
+            Ev::UpdateDownloaded(result) => {
+                self.upd_busy = None;
+                match result {
+                    Ok(new) => self.finish_update(&new),
+                    Err(update::DownloadError::NotWritable) => {
+                        self.notice = Some("Ember's folder is read-only, so the release page opened instead.".into());
+                        self.notice_info = true;
+                        if let Some(r) = &self.upd.release {
+                            update::open_page(&r.page);
+                        }
+                    }
+                    Err(update::DownloadError::Other(e)) => {
+                        eprintln!("ember: update download failed: {e}");
+                        self.notice = Some(format!("Couldn't download the update: {e}"));
+                    }
+                }
+                self.changed();
+            }
             Ev::Ipc(body) => match serde_json::from_str::<Msg>(&body) {
                 Ok(msg) => self.handle(msg, target),
                 Err(e) => eprintln!("ember: ignored a bad message from the UI: {e}"),
@@ -485,10 +625,18 @@ impl App {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    // Started by the previous version after an update: let it finish quitting before taking the single-instance lock.
+    if let Some(pid) = args.iter().position(|a| a == update::AFTER_UPDATE_ARG).and_then(|i| args.get(i + 1)).and_then(|p| p.parse().ok()) {
+        update::wait_for_exit(pid);
+    }
     // Debug builds may run beside an installed copy so the UI can be tested while the real one keeps running.
     let dev = cfg!(debug_assertions);
     if !dev && !sys::single_instance() {
         return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        update::clean_up(&exe);
     }
     std::panic::set_hook(Box::new(|info| {
         gamma::reset();
@@ -551,7 +699,12 @@ fn main() {
         popup_shown: now,
         autostart: sys::autostart_enabled(),
         notice: None,
+        notice_info: false,
         quit: false,
+        started: now,
+        upd: update::load_state(),
+        upd_busy: None,
+        upd_tried: None,
         proxy,
         ctx,
         main: None,
@@ -564,7 +717,7 @@ fn main() {
     };
     app.register_hotkeys();
     app.shown = app.target(); // start at the right level instead of fading in from neutral
-    let start_hidden = std::env::args().any(|a| a == "--tray");
+    let start_hidden = args.iter().any(|a| a == "--tray");
     let mut first = true;
 
     event_loop.run(move |event, target, flow| {
