@@ -21,8 +21,8 @@ Ember is a Windows tray app for people who want their screens to fade at fixed t
 - Three fade speeds for changes you make: Gentle, Standard and Instant.
 - Undo and redo (Ctrl+Z, Ctrl+Y). Hold the undo button to go back to where you started.
 - Auto set fills in a schedule from your local sunset and the season. It uses Windows location services if they are allowed, otherwise it estimates from your time zone.
-- Per-program profiles: give a profile a list of programs and Ember switches to it while one of them is in front.
-- Exclude programs: Ember pauses and shows a neutral screen while any of them runs, which is useful for games and color work.
+- Per-program profiles: give a profile a list of programs and Ember switches to it while one of them is in front. The Apps button shows how many of them are running (1/2), and the tray menu says Auto switched while one of them has taken over.
+- Exclude programs: Ember pauses and shows a neutral screen while any of them runs, which is useful for games and color work. The tray menu says Paused meanwhile.
 - Global hotkeys, all rebindable. The defaults use Ctrl+Alt: arrows for brighter, dimmer, warmer and cooler, Page Up and Page Down for the next and previous profile, End to turn Ember on or off and Home to go back to the profile after adjusting by hand.
 - Right-click the tray icon for two quick sliders, left-click it to open the window.
 - Can start with Windows, hidden in the tray.
