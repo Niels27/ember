@@ -47,7 +47,16 @@ fn state_path() -> PathBuf {
 }
 
 pub fn load_state() -> State {
-    std::fs::read(state_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let mut s: State = std::fs::read(state_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    forget_installed(&mut s, current());
+    s
+}
+
+/// After an update the remembered release is the one now running; it must not be offered again.
+fn forget_installed(s: &mut State, current: &str) {
+    if s.release.as_ref().is_some_and(|r| parse_tag(&format!("v{}", r.version)) <= parse_tag(&format!("v{current}"))) {
+        s.release = None;
+    }
 }
 
 pub fn save_state(s: &State) -> Result<(), String> {
@@ -320,6 +329,16 @@ mod tests {
         assert!(parse_release(&json("v1.3", "", &format!("{DL}Ember.exe")), "1.2.0").is_err());
         assert!(parse_release(&json("v1.3.0-beta", "", &format!("{DL}Ember.exe")), "1.2.0").is_err());
         assert!(parse_release(&json("v1.3.0", "", "https://example.com/Ember.exe"), "1.2.0").is_err());
+    }
+
+    #[test]
+    fn installed_release_is_forgotten() {
+        let rel = |v: &str| Some(Release { version: v.into(), important: false, page: String::new(), exe: String::new(), sums: String::new() });
+        let mut s = State { release: rel("1.3.0"), ..Default::default() };
+        forget_installed(&mut s, "1.2.0");
+        assert!(s.release.is_some(), "a newer release stays");
+        forget_installed(&mut s, "1.3.0");
+        assert!(s.release.is_none(), "the running version is not offered");
     }
 
     #[test]

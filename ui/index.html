@@ -146,6 +146,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .chart .lv { position: absolute; left: 50%; transform: translateX(-50%); top: 0; display: grid; grid-template-columns: repeat(4, auto); column-gap: 8px; row-gap: 1px; font-size: 16.5px; line-height: 23px; }
 .chart .lv i { font-style: normal; color: var(--dim); } .chart .lv i:nth-of-type(even) { margin-left: 26px; }
 .chart .lv input { width: 106px; height: 23px; padding: 0 6px; margin-left: -6px; border: 0; border-radius: 6px; outline: none; background: none; color: var(--text); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; cursor: text; user-select: text; -webkit-user-select: text; transition: color .2s, background .15s; }
+.c12 .chart .lv input { width: 152px; }
 .chart .lv input:hover { background: rgba(255,255,255,.08); } .chart .lv input:focus { background: rgba(255,255,255,.13); box-shadow: 0 0 0 1.5px var(--amber); } .chart .lv input.on { color: var(--amber); }
 .chart .ttl { position: absolute; left: 52px; top: 2px; font-size: 16px; color: var(--dim); pointer-events: none; }
 .chart svg { display: block; width: 100%; height: 244px; overflow: visible; touch-action: none; }
@@ -178,7 +179,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .drawer h2 { font-size: 23px; font-weight: 600; } .drawer .lead { color: var(--dim); font-size: 16.5px; margin: 4px 0 14px; }
 .drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 11px 0 4px; }
 .dh { display: flex; justify-content: space-between; align-items: center; }
-.krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 .krow .lab { font-size: 17.5px; } .krow .err { color: var(--bad); font-size: 16px; }
 .key { min-width: 150px; padding: 6px 12px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); font-size: 16.5px; text-align: center; transition: border-color .2s, background .2s; }
 .key:hover { border-color: rgba(255,255,255,.25); }
@@ -297,6 +298,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
     <div class="krow"><span class="lab">Start with Windows<br><span style="color:var(--faint);font-size:14px">Runs quietly in the tray</span></span><button class="switch" id="auto" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
     <div class="krow"><span class="lab">Close button quits<br><span style="color:var(--faint);font-size:14px">Off keeps Ember running in the tray</span></span><button class="switch" id="quitclose" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
     <div class="krow"><span class="lab">Exclude programs<br><span style="color:var(--faint);font-size:14px">Ember pauses while they run</span></span><button class="chip" id="excl"><span>Choose</span></button></div>
+    <div class="krow"><span class="lab">12-hour clock</span><button class="switch" id="clk12" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
     <div class="krow"><span class="lab">Check for updates daily<br><span style="color:var(--faint);font-size:14px"><span id="updState" aria-disabled="true"></span> · <button class="linkish small" id="updBtn">Check for updates…</button></span></span><button class="switch" id="chkupd" role="switch" aria-checked="true"><span class="knob"></span><span class="lbl">On</span></button></div>
   </aside>
 </div>
@@ -314,8 +316,18 @@ const ease = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const rel = t => (((t - 720) % 1440) + 1440) % 1440;       // minutes since noon: night sits in the middle of the chart
 const unrel = r => (r + 720) % 1440;
 const pad2 = n => String(n).padStart(2, "0");
-const fmtRange = (start, dur) => fmtT(start) + "\u200a-\u200a" + fmtT(start + dur);
-const fmtT = m => { m = Math.round(((m % 1440) + 1440) % 1440); return pad2(Math.floor(m / 60)) + ":" + pad2(m % 60); };
+const clock12 = () => !!S?.settings?.clock12;
+const wrapM = m => Math.round(((m % 1440) + 1440) % 1440);
+const ampm = m => wrapM(m) < 720 ? "AM" : "PM";
+const hm12 = m => { m = wrapM(m); return ((Math.floor(m / 60) + 11) % 12 + 1) + ":" + pad2(m % 60); };
+const fmtT = m => { m = wrapM(m); return clock12() ? hm12(m) + " " + ampm(m) : pad2(Math.floor(m / 60)) + ":" + pad2(m % 60); };
+const fmtRange = (start, dur) => {
+  const end = start + dur, sep = "\u200a-\u200a";
+  if (!clock12()) return fmtT(start) + sep + fmtT(end);
+  return (ampm(start) === ampm(end) ? hm12(start) : fmtT(start)) + sep + fmtT(end);
+};
+/* Axis label for a whole hour: 15 or 3 PM. */
+const fmtHour = h => clock12() ? ((h + 11) % 12 + 1) + " " + (h % 24 < 12 ? "AM" : "PM") : pad2(h % 24);
 const fmtB = v => Math.round(v) + "%", fmtK = v => Math.round(v / 10) * 10 + " K";
 const kName = k => k < 2300 ? "Candle" : k < 3000 ? "Incandescent" : k < 4000 ? "Warm white" : k < 5200 ? "Neutral" : k < 6200 ? "Daylight" : "Cool daylight";
 
@@ -458,7 +470,7 @@ function renderTiles() {
         $(".face", el).addEventListener("click", () => activate(p.id));
         wireTrash(el, p.id);
       }
-      const sig = JSON.stringify([p.name, p.b, p.k]);
+      const sig = JSON.stringify([p.name, p.b, p.k, clock12()]);
       if (el._sig !== sig) { el._sig = sig; $(".face", el).innerHTML = miniSvg(p) + '<span class="nm"></span><span class="meta">' + fmtRange(p.b.eveStart, p.b.eveDur) + "</span>"; $(".nm", el).textContent = p.name; }
       el.style.setProperty("--tc", nightColor(p)); el.classList.toggle("one", !many);
       $(".face", el).setAttribute("aria-pressed", p.id === act);
@@ -608,9 +620,22 @@ function tweenTo(p) {
 const CELLS = [["max", "Max"], ["min", "Min"], ["in", "Fade in"], ["out", "Fade out"]];
 const flip = l => l === "day" ? "night" : "day", topLevel = v => v.day >= v.night ? "day" : "night";
 /* Finds clock times in free text: 16:30, 16.30, 1630, 930 or 16. Returns minutes, or null when one is impossible. */
-function parseTimes(text) {
-  const out = [...text.matchAll(/(\d{1,2})[:.h](\d{2})|(\d{1,2})(\d{2})(?!\d)|(\d{1,2})/g)].map(m => [+(m[1] ?? m[3] ?? m[5]), +(m[2] ?? m[4] ?? 0)]);
-  return out.every(([h, m]) => h <= 24 && m < 60) ? out.map(([h, m]) => (h * 60 + m) % 1440) : null;
+function parseTimes(text, near = []) {
+  const out = [...text.matchAll(/(?:(\d{1,2})[:.h](\d{2})|(\d{1,2})(\d{2})(?!\d)|(\d{1,2}))\s*(?:([ap])\.?m?\.?)?/gi)]
+    .map(m => ({ h: +(m[1] ?? m[3] ?? m[5]), m: +(m[2] ?? m[4] ?? 0), mer: m[6]?.toLowerCase() }));
+  if (!out.every(t => t.m < 60 && (t.mer ? t.h >= 1 && t.h <= 12 : t.h <= 24))) return null;
+  const fwd = (a, b) => (b - a + 1440) % 1440, dist = (a, b) => Math.min(fwd(a, b), fwd(b, a));
+  const options = t => t.mer ? [(t.h % 12 + (t.mer === "p" ? 12 : 0)) * 60 + t.m]
+    : clock12() && t.h >= 1 && t.h <= 12 ? [(t.h % 12) * 60 + t.m, (t.h % 12 + 12) * 60 + t.m] : [(t.h * 60 + t.m) % 1440];
+  const pick = (list, score) => list.reduce((a, b) => score(b) < score(a) ? b : a);
+  const res = out.map(options);
+  // A pair is one fade: settle the open end so the fade is as short as possible.
+  if (res.length === 2) {
+    if (res[0].length > 1 && res[1].length === 1) res[0] = [pick(res[0], x => fwd(x, res[1][0]))];
+    if (res[0].length > 1) res[0] = [pick(res[0], x => near[0] == null ? 0 : dist(x, near[0]))];
+    if (res[1].length > 1) res[1] = [pick(res[1], x => fwd(res[0][0], x) || 1440)];
+  }
+  return res.map((o, i) => o.length > 1 ? pick(o, x => near[i] == null ? 0 : dist(x, near[i])) : o[0]);
 }
 /* Applies typed text to a copy of channel v. Returns the new channel, or a string that says why it can't. */
 function applyTyped(cfg, v, id, text) {
@@ -622,15 +647,15 @@ function applyTyped(cfg, v, id, text) {
     if (id === "max" ? val < v[flip(l)] : val > v[flip(l)]) return id === "max" ? "Max can't be lower than min." : "Min can't be higher than max.";
     n[l] = val; return n;
   }
-  const t = parseTimes(text), inn = id === "in";
-  if (!t || t.length < 1 || t.length > 2) return "Type two times, like 20:00-21:30.";
+  const inn = id === "in", s0 = unrel(inn ? v.e0 : v.m0), t = parseTimes(text, [s0, s0 + (inn ? v.eD : v.mD)]);
+  if (!t || t.length < 1 || t.length > 2) return "Type two times, like " + fmtRange(20 * 60, 90) + ".";
   const a = rel(t[0]), d = t.length === 2 ? Math.max(5, (t[1] - t[0] + 1440) % 1440) : inn ? v.eD : v.mD;   // one time moves the whole fade
   if (inn) {
     if (a + d > v.m0 - NIGHT_MIN) return "Fade in has to end by " + fmtT(unrel(v.m0 - NIGHT_MIN)) + ", before fade out starts.";
     n.e0 = a; n.eD = d;
   } else {
     if (a < v.e0 + v.eD + NIGHT_MIN) return "Fade out can't start before " + fmtT(unrel(v.e0 + v.eD + NIGHT_MIN)) + ", after fade in ends.";
-    if (a + d > 1440) return "Fade out has to end by 12:00.";
+    if (a + d > 1440) return "Fade out has to end by " + fmtT(720) + ".";
     n.m0 = a; n.mD = d;
   }
   return n;
@@ -693,7 +718,7 @@ function renderChart(key) {
     (key === "k" ? '<linearGradient id="s' + key + '" gradientUnits="userSpaceOnUse" x1="' + x0 + '" x2="' + x1 + '">' + stops + "</linearGradient>" : "") + "</defs>";
   g += '<rect x="' + xOf(c, v.e0 + v.eD).toFixed(1) + '" y="' + PAD.t + '" width="' + Math.max(0, xOf(c, v.m0) - xOf(c, v.e0 + v.eD)).toFixed(1) + '" height="' + (H - PAD.t - PAD.b) + '" rx="10" fill="rgba(6,4,14,.38)"/>';
   g += '<g class="axis">';
-  for (let h = 0; h <= 24; h += 3) { const x = xOf(c, h * 60); g += '<line class="grid" x1="' + x + '" x2="' + x + '" y1="' + PAD.t + '" y2="' + (H - PAD.b) + '"/><text x="' + x + '" y="' + (H - 7) + '" text-anchor="middle">' + pad2((12 + h) % 24) + "</text>"; }
+  for (let h = 0; h <= 24; h += 3) { const x = xOf(c, h * 60); g += '<line class="grid" x1="' + x + '" x2="' + x + '" y1="' + PAD.t + '" y2="' + (H - PAD.b) + '"/><text x="' + x + '" y="' + (H - 7) + '" text-anchor="middle">' + fmtHour(12 + h) + "</text>"; }
   for (const t of cfg.ticks) g += '<line class="grid" x1="' + x0 + '" x2="' + x1 + '" y1="' + yOf(cfg, t) + '" y2="' + yOf(cfg, t) + '"/><text x="' + (PAD.l - 8) + '" y="' + (yOf(cfg, t) + 4) + '" text-anchor="end">' + (key === "b" ? t + "%" : t + " K") + "</text>";
   g += "</g>";
   g += '<path d="' + line + " L" + x1 + "," + base + " L" + x0 + "," + base + 'Z" fill="url(#' + id + ')"/><path class="curve" d="' + line + '" stroke="' + stroke + '"/>';
@@ -908,6 +933,8 @@ function renderUpdate(trayBusy) {
   $("#gear")?.classList.toggle("has-update", !!a);
   $$("[data-upd]").forEach(e => { e.classList.toggle("hide", !a || trayBusy); if (a) { $(".pt", e).textContent = busy === "downloading" ? "Updating…" : "Update to " + a.version; e.title = "Download and install Ember " + a.version; } });
   if (VIEW !== "main") return;
+  document.body.classList.toggle("c12", clock12());
+  const k = $("#clk12"); k.setAttribute("aria-checked", !!S.settings.clock12); $(".lbl", k).textContent = S.settings.clock12 ? "On" : "Off";
   const c = $("#chkupd"), on = S.settings.checkUpdates !== false; c.setAttribute("aria-checked", on); $(".lbl", c).textContent = on ? "On" : "Off";
   $("#updState").textContent = "Ember " + u.current;
   const b = $("#updBtn"); b.disabled = !!busy;
@@ -926,6 +953,7 @@ function promptUpdate(a) {
   $("#updNow", el).addEventListener("click", () => { close(); send({ t: "installUpdate" }); });
   requestAnimationFrame(() => { el.classList.add("in"); $("#updNow", el).focus(); });
 }
+$("#clk12")?.addEventListener("click", () => { S.settings.clock12 = !S.settings.clock12; queueSettings(); applyState(); renderTiles(); renderCharts(); });
 $("#chkupd")?.addEventListener("click", () => { S.settings.checkUpdates = S.settings.checkUpdates === false; queueSettings(); applyState(); });
 $("#updBtn")?.addEventListener("click", () => send({ t: updInfo() ? "installUpdate" : "checkUpdate" }));
 $$("[data-upd]").forEach(e => e.addEventListener("click", () => send({ t: "installUpdate" })));

@@ -26,6 +26,7 @@ Ember is a Windows tray app for people who want their screens to fade at fixed t
 - Global hotkeys, all rebindable. The defaults use Ctrl+Alt: arrows for brighter, dimmer, warmer and cooler, Page Up and Page Down for the next and previous profile, End to turn Ember on or off and Home to go back to the profile after adjusting by hand.
 - Right-click the tray icon for two quick sliders, left-click it to open the window.
 - Can start with Windows, hidden in the tray.
+- 24-hour or 12-hour clock (an option; 24-hour by default). In 12-hour mode you can type times like 7:30 PM, 7:30-9:30 PM or plain 24-hour times.
 - Updates itself. Once a day Ember checks GitHub for a new release and shows a dot on the gear button and an "Update to version X" item; it only asks with a prompt for releases marked important. Nothing is installed until you click, and the download is checked against the release's `SHA256SUMS.txt` first.
 
 ## Download

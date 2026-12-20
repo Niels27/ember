@@ -96,6 +96,8 @@ pub struct Settings {
     /// Ask GitHub once a day whether a newer release exists.
     #[serde(rename = "checkUpdates")]
     pub check_updates: bool,
+    /// Show times as 7:30 PM instead of 19:30. Only the interface reads it.
+    pub clock12: bool,
     /// Programs (exe names, lower case) that turn Ember off while they run, mostly games.
     pub exclude: Vec<String>,
     pub hotkeys: BTreeMap<String, String>,
@@ -143,6 +145,7 @@ impl Default for Settings {
             quit_on_close: false,
             auto_switch: true,
             check_updates: true,
+            clock12: false,
             exclude: vec![],
             hotkeys: default_hotkeys(),
             profiles: vec![profile("default", "Default", (100.0, 65.0), (6500.0, 3400.0), (1200.0, 90.0), (390.0, 90.0))],
@@ -265,7 +268,7 @@ mod tests {
 
     #[test]
     fn sanitize_repairs_bad_files() {
-        let mut s = Settings { active: "gone".into(), profiles: vec![], hotkeys: Default::default(), enabled: true, quit_on_close: false, auto_switch: true, check_updates: true, exclude: vec![] };
+        let mut s = Settings { active: "gone".into(), profiles: vec![], hotkeys: Default::default(), enabled: true, quit_on_close: false, auto_switch: true, check_updates: true, clock12: false, exclude: vec![] };
         s.sanitize();
         assert_eq!(s.active_profile().id, s.profiles[0].id);
         assert_eq!(s.hotkeys.len(), ACTIONS.len());
