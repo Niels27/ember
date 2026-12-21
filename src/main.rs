@@ -28,6 +28,11 @@ const KELVIN_STEP: f64 = 200.0;
 const ZOOM: f64 = 0.77;
 const POPUP_GRACE: Duration = Duration::from_millis(500);
 const PUSH_GAP: Duration = Duration::from_millis(30);
+/// How often the ramp is written even when nothing changed: Windows, drivers and games reset it, most of all when
+/// monitors wake up, so this is the longest the screen stays wrong.
+const REAPPLY: Duration = Duration::from_secs(1);
+/// The loop runs at least every 250 ms; a longer gap in wall-clock time means the PC slept.
+const SLEPT: Duration = Duration::from_secs(3);
 /// The first automatic update check waits this long after startup, then the timer looks again every hour.
 const UPDATE_FIRST: Duration = Duration::from_secs(30);
 const UPDATE_RETRY: Duration = Duration::from_secs(3600);
@@ -83,6 +88,7 @@ struct App {
     applied: (f64, f64),
     last_apply: Instant,
     last_tick: Instant,
+    last_wall: std::time::SystemTime,
     last_push: Instant,
     save_at: Option<Instant>,
     animating: bool,
@@ -196,6 +202,14 @@ impl App {
         let dt = (now - self.last_tick).as_secs_f64().min(0.25);
         self.last_tick = now;
         let (tb, tk) = self.target();
+        // After sleep the schedule may have moved on: show the right level at once instead of fading to it.
+        let wall = std::time::SystemTime::now();
+        let woke = wall.duration_since(self.last_wall).map_or(true, |d| d > SLEPT);
+        self.last_wall = wall;
+        if woke {
+            self.shown = (tb, tk);
+            self.last_apply = now - REAPPLY;
+        }
         let tau = self.profile().speed.tau();
         let a = if tau == 0.0 { 1.0 } else { 1.0 - (-dt / tau).exp() };
         self.shown.0 += (tb - self.shown.0) * a;
@@ -209,7 +223,7 @@ impl App {
         self.animating = self.shown != (tb, tk);
         let moved = (self.shown.0 - self.applied.0).abs() >= 0.02 || (self.shown.1 - self.applied.1).abs() >= 0.5;
         // Re-applying now and then recovers from drivers, games and other tools resetting the ramp.
-        if moved || now - self.last_apply > Duration::from_secs(5) {
+        if moved || now - self.last_apply >= REAPPLY {
             gamma::apply(self.shown.0 / 100.0, self.shown.1);
             self.applied = self.shown;
             self.last_apply = now;
@@ -647,6 +661,12 @@ fn main() {
         eprintln!("ember crashed: {info}");
     }));
 
+    let early = schedule::load();
+    if early.enabled {
+        let p = early.active_profile();
+        let m = sys::local_minutes();
+        gamma::apply(p.b.value_at(m) / 100.0, p.k.value_at(m));
+    }
     let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     {
@@ -680,7 +700,7 @@ fn main() {
     let tray_icon = tray_icon::Icon::from_rgba(icon_rgba(32), 32, 32).expect("tray icon");
     let tray = TrayIconBuilder::new().with_icon(tray_icon).with_tooltip("Ember").build().expect("could not create the tray icon");
 
-    let settings = schedule::load();
+    let settings = early;
     let now = Instant::now();
     let mut app = App {
         s: settings,
@@ -691,6 +711,7 @@ fn main() {
         applied: (-1.0, -1.0),
         last_apply: now,
         last_tick: now,
+        last_wall: std::time::SystemTime::now(),
         last_push: now,
         save_at: None,
         animating: false,
