@@ -421,10 +421,10 @@ function applyState() {
   const adj = Math.abs(rt.offB) > .5 || Math.abs(rt.offK) > 10;
   const ex = rt.excluded;   // the excluded program that is running, or null
   // The tray menu only has room for the word; the program name is in its tooltip.
-  // The tray menu shows one status at a time: paused, then auto switched, then adjusted.
-  const auto = rt.auto && !ex;
+  // The tray menu shows one status at a time: paused, then adjusted (it can be clicked), then auto switched.
+  const auto = rt.auto && !ex && !adj;
   $$("[data-auto]").forEach(e => { e.classList.toggle("hide", !auto); if (auto) e.title = "A program in front switched to " + (S.settings.profiles.find(p => p.id === rt.effective)?.name || "its profile"); });
-  $$("[data-adjusted]").forEach(e => e.classList.toggle("hide", !adj || !!ex || (auto && !!e.closest(".pfoot"))));
+  $$("[data-adjusted]").forEach(e => e.classList.toggle("hide", !adj || !!ex));
   const anyApps = S.settings.profiles.some(p => p.apps?.length), aon = S.settings.autoSwitch !== false;
   $$("[data-autosw]").forEach(e => {
     e.classList.toggle("hide", !anyApps); e.setAttribute("aria-pressed", aon); $(".al", e).textContent = aon ? "Auto" : "Manual";
