@@ -99,6 +99,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .ctl.speed .row { margin-bottom: 10px; }
 .sched-head h2 { font-size: 23px; font-weight: 600; outline: none; border-radius: 6px; padding: 0 4px; margin-left: -4px; cursor: text; max-width: 380px; white-space: nowrap; overflow: hidden; }
 .sched-head h2 { text-decoration: underline dashed color-mix(in srgb, var(--faint) 70%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 6px; }
+.sched-head h2.fixed, .sched-head h2.fixed:hover { text-decoration: none; background: none; cursor: default; }
 .sched-head h2:hover { background: rgba(255,255,255,.05); text-decoration-color: var(--dim); } .sched-head h2:focus { text-decoration: none; } .sched-head h2:focus { background: rgba(255,255,255,.08); user-select: text; -webkit-user-select: text; }
 .sched-head .sub { color: var(--faint); font-size: 16px; }
 .sched-tools { display: flex; gap: 8px; align-items: center; }
@@ -280,7 +281,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
       <div class="namebox"><h2 id="pname" contenteditable="plaintext-only" spellcheck="false" aria-label="Profile name. Click to rename."></h2>
         <span class="hist"><button class="ico" id="undo" aria-label="Undo. Hold to undo all." disabled><svg class="ring" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" pathLength="1"/></svg><span class="holdtip" aria-hidden="true">Hold to undo all</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button class="ico" id="redo" aria-label="Redo" title="Redo (Ctrl+Y)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span></div>
       <div class="sched-tools">
-        <button class="chip" id="smart" title="Set the fades from your local sunset, the season and where you are"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Auto</span></button>
+        <button class="chip" id="smart" title="Suggest fades from your local sunset and sunrise"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Suggest</span></button>
         <button class="chip" id="apps" title="Use this profile while certain programs are in front"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg><span>Apps</span><b class="cnt"></b></button>
       </div>
     </div>
@@ -472,7 +473,8 @@ function renderTiles() {
       }
       const sig = JSON.stringify([p.name, p.b, p.k, clock12()]);
       if (el._sig !== sig) { el._sig = sig; $(".face", el).innerHTML = miniSvg(p) + '<span class="nm"></span><span class="meta">' + fmtRange(p.b.eveStart, p.b.eveDur) + "</span>"; $(".nm", el).textContent = p.name; }
-      el.style.setProperty("--tc", nightColor(p)); el.classList.toggle("one", !many);
+      el.style.setProperty("--tc", nightColor(p)); el.classList.toggle("one", !many || p.id === S.settings.profiles[0].id);
+      $(".face", el).title = p.id === S.settings.profiles[0].id ? "Default profile. Ember returns to it when the programs of an auto-switched profile close." : "";
       $(".face", el).setAttribute("aria-pressed", p.id === act);
       if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);   // only move out-of-place tiles so entrance animations don't replay
       i++;
@@ -495,7 +497,7 @@ function wireTrash(el, id) {
   el.addEventListener("mouseleave", disarm);
 }
 function removeProfile(id) {
-  const ps = S.settings.profiles; if (ps.length < 2) return;
+  const ps = S.settings.profiles; if (ps.length < 2 || ps[0].id === id) return;
   const i = ps.findIndex(p => p.id === id), wasActive = ps[i].id === S.settings.active;
   ps.splice(i, 1);
   if (wasActive) { S.settings.active = ps[Math.max(0, i - 1)].id; send({ t: "activate", id: S.settings.active }); tweenTo(profile()); }
@@ -523,6 +525,9 @@ function addProfile() {
 function renderHeader() {
   const p = profile(), n = $("#pname");
   if (document.activeElement !== n) n.textContent = p.name;
+  const def = p.id === S.settings.profiles[0].id;
+  n.contentEditable = def ? "false" : "plaintext-only"; n.classList.toggle("fixed", def);
+  n.title = def ? "The default profile can't be renamed or deleted" : ""; n.setAttribute("aria-label", def ? "Default profile" : "Profile name. Click to rename.");
   $("#link").setAttribute("aria-pressed", p.linked);
   renderAppsCount();
   renderHist();
@@ -570,7 +575,7 @@ function locate() {
     navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lon: p.coords.longitude, exact: true }), () => res(guessLocation()), { timeout: 7000, maximumAge: 6e5 });
   });
 }
-/* Standard sunrise equation. Long, bright summer evenings get a gentler night (about 80%, 3400 K); short winter days a stronger one (about 60%, 2800 K). */
+/* Standard sunrise equation. Two-hour fades: in from an hour before sunset, out from an hour before sunrise; nights go to 60% and 3000 K. */
 function smartSchedule(lat, lon, date) {
   const rad = Math.PI / 180, N = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 864e5);
   const decl = 23.44 * Math.sin(2 * Math.PI * (284 + N) / 365) * rad;
@@ -579,15 +584,14 @@ function smartSchedule(lat, lon, date) {
   const y = date.getFullYear(), std = Math.max(new Date(y, 0, 1).getTimezoneOffset(), new Date(y, 6, 1).getTimezoneOffset());
   const dst = (std - date.getTimezoneOffset()) / 60;
   const noon = 12 - eot / 60 + (-std / 4 - lon) / 15 + dst, sunrise = (noon - half) * 60, sunset = (noon + half) * 60;
-  const dark = clamp((16 - 2 * half) / 8, 0, 1);   // 0 = long summer days, 1 = short winter days
   const r5 = x => Math.round(x / 5) * 5;
-  const times = { eveStart: clamp(r5(sunset - 45), 16 * 60 + 30, 22 * 60), eveDur: r5(lerp(150, 120, dark)), morStart: clamp(r5(sunrise - 30), 5 * 60, 7 * 60), morDur: 60 };
-  return { sunset, b: { day: 100, night: r5(lerp(80, 60, dark)), ...times }, k: { day: 6500, night: Math.round(lerp(3400, 2800, dark) / 100) * 100, ...times } };
+  const times = { eveStart: clamp(r5(sunset - 60), 16 * 60, 21 * 60), eveDur: 120, morStart: clamp(r5(sunrise - 60), 5 * 60, 8 * 60), morDur: 120 };
+  return { sunset, b: { day: 100, night: 60, ...times }, k: { day: 6500, night: 3000, ...times } };
 }
 $("#smart")?.addEventListener("click", async e => {
   const btn = e.currentTarget, label = $("span", btn); btn.classList.add("busy"); label.textContent = "Locating…";
   const loc = await locate(), r = smartSchedule(loc.lat, loc.lon, new Date());
-  btn.classList.remove("busy"); label.textContent = "Auto";
+  btn.classList.remove("busy"); label.textContent = "Suggest";
   snap(); const p = profile(); p.b = r.b; p.k = r.k; p.linked = true; delete linkBak[p.id];
   queueSettings(); renderHeader(); renderTiles(); tweenTo(p);
   toast("Sunset is around " + fmtT(r.sunset) + " " + (loc.exact ? "at your location" : "(estimated from your time zone)") + ". Fades set to match.", true);

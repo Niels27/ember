@@ -165,6 +165,22 @@ fn clean_names(list: &mut Vec<String>) {
 }
 
 impl Settings {
+    /// The profile programs switch to: the one whose program is in front, else the current one while any of its
+    /// programs still runs, else the first profile with a running program. None when none of them runs.
+    pub fn auto_profile(&self, front: Option<&str>, running: &std::collections::HashSet<String>, current: Option<&str>) -> Option<String> {
+        let runs = |p: &&Profile| p.apps.iter().any(|a| running.contains(a));
+        front
+            .and_then(|exe| self.profiles.iter().find(|p| p.apps.iter().any(|a| a == exe)))
+            .or_else(|| current.and_then(|id| self.profiles.iter().find(|p| p.id == id)).filter(runs))
+            .or_else(|| self.profiles.iter().find(runs))
+            .map(|p| p.id.clone())
+    }
+
+    /// The first profile is the default: it cannot be deleted and auto switching returns to it.
+    pub fn default_id(&self) -> &str {
+        &self.profiles[0].id
+    }
+
     pub fn active_profile(&self) -> &Profile {
         self.profiles.iter().find(|p| p.id == self.active).unwrap_or(&self.profiles[0])
     }
@@ -272,5 +288,24 @@ mod tests {
         s.sanitize();
         assert_eq!(s.active_profile().id, s.profiles[0].id);
         assert_eq!(s.hotkeys.len(), ACTIONS.len());
+    }
+
+    #[test]
+    fn auto_profile_follows_running_programs() {
+        let mut s = Settings::default();
+        let mut game = s.profiles[0].clone();
+        game.id = "game".into();
+        game.apps = vec!["game.exe".into(), "launcher.exe".into()];
+        let mut read = s.profiles[0].clone();
+        read.id = "read".into();
+        read.apps = vec!["reader.exe".into()];
+        s.profiles.push(game);
+        s.profiles.push(read);
+        let run = |list: &[&str]| list.iter().map(|x| x.to_string()).collect::<std::collections::HashSet<_>>();
+        assert_eq!(s.auto_profile(Some("reader.exe"), &run(&["reader.exe", "game.exe"]), Some("game")).as_deref(), Some("read"), "front program wins");
+        assert_eq!(s.auto_profile(Some("browser.exe"), &run(&["game.exe", "reader.exe"]), Some("game")).as_deref(), Some("game"), "stays while its program runs");
+        assert_eq!(s.auto_profile(None, &run(&["launcher.exe"]), Some("game")).as_deref(), Some("game"), "any of its programs keeps it");
+        assert_eq!(s.auto_profile(Some("browser.exe"), &run(&["reader.exe"]), Some("game")).as_deref(), Some("read"), "moves to another running one");
+        assert_eq!(s.auto_profile(Some("browser.exe"), &run(&[]), Some("game")), None, "nothing running: back to the default");
     }
 }

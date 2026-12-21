@@ -152,12 +152,16 @@ impl App {
     /// Looks at the front window and the running programs; true when either changed what Ember should do.
     fn scan(&mut self) -> bool {
         let front = sys::foreground_exe();
-        let fg = match &front {
-            Some(exe) => self.s.profiles.iter().find(|p| p.apps.contains(exe)).map(|p| p.id.clone()),
-            None => self.fg.clone(), // no front window (lock screen, switching): keep what we had
-        };
         let listed = self.s.profiles.iter().flat_map(|p| &p.apps).chain(&self.s.exclude);
         let running = if self.s.exclude.is_empty() && listed.clone().next().is_none() { Default::default() } else { sys::running_exes() };
+        let fg = self.s.auto_profile(front.as_deref(), &running, self.fg.as_deref());
+        // The last program of an auto-switched profile closed: go back to the default profile.
+        if fg.is_none() && self.fg.is_some() && self.s.auto_switch {
+            self.s.active = self.s.default_id().to_string();
+            self.off_b = 0.0;
+            self.off_k = 0.0;
+            self.save_at = Some(Instant::now() + Duration::from_millis(600));
+        }
         let excluded = self.s.exclude.iter().find(|e| running.contains(*e)).cloned();
         let mut apps_running: Vec<String> = listed.filter(|e| running.contains(*e)).cloned().collect();
         apps_running.sort();
