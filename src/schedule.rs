@@ -44,6 +44,17 @@ impl Channel {
             self.day
         }
     }
+
+    /// True when a fade began after minute `prev`, up to `now`. `gap` is the real time passed in minutes:
+    /// a day or more always counts, and a clock that was set back never does.
+    pub fn fade_started(&self, prev: f64, now: f64, gap: f64) -> bool {
+        let passed = (now - prev).rem_euclid(1440.0);
+        let reached = |start: f64| {
+            let d = (start - prev).rem_euclid(1440.0);
+            d > 0.0 && d <= passed
+        };
+        gap >= 1440.0 || (passed <= gap + 90.0 && (reached(self.eve_start) || reached(self.mor_start)))
+    }
 }
 
 /// How quickly the screen follows a change (profile switch, slider, shortcut).
@@ -264,6 +275,16 @@ mod tests {
         let c = Channel { eve_start: 1380.0, eve_dur: 120.0, mor_start: 420.0, ..ch() };
         assert!((c.value_at(0.0) - 70.0).abs() < 1e-9); // 00:00 is the midpoint of 23:00 to 01:00
         assert_eq!(c.value_at(180.0), 40.0);
+    }
+
+    #[test]
+    fn a_new_fade_is_noticed() {
+        let c = ch();
+        assert!(c.fade_started(1199.9, 1200.0, 0.1), "evening fade begins");
+        assert!(!c.fade_started(1200.0, 1200.1, 0.1), "already under way");
+        assert!(c.fade_started(1320.0, 420.0, 540.0), "slept through the morning fade");
+        assert!(c.fade_started(720.0, 721.0, 1441.0), "asleep for more than a day");
+        assert!(!c.fade_started(1230.0, 1170.0, 0.1), "clock set back an hour");
     }
 
     #[test]

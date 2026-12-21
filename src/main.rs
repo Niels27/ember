@@ -80,7 +80,8 @@ enum Msg {
 
 struct App {
     s: Settings,
-    /// Hand adjustments on top of the schedule, cleared by "back to profile" or a profile change.
+    /// Hand adjustments on top of the schedule. They last until the next fade starts, "back to profile" or a
+    /// profile picked by hand; auto switching leaves them alone.
     off_b: f64,
     off_k: f64,
     preview: Option<f64>,
@@ -89,6 +90,7 @@ struct App {
     last_apply: Instant,
     last_tick: Instant,
     last_wall: std::time::SystemTime,
+    last_minute: f64,
     last_push: Instant,
     save_at: Option<Instant>,
     animating: bool,
@@ -164,8 +166,6 @@ impl App {
         // The last program of an auto-switched profile closed: go back to the default profile.
         if fg.is_none() && self.fg.is_some() && self.s.auto_switch {
             self.s.active = self.s.default_id().to_string();
-            self.off_b = 0.0;
-            self.off_k = 0.0;
             self.save_at = Some(Instant::now() + Duration::from_millis(600));
         }
         let excluded = self.s.exclude.iter().find(|e| running.contains(*e)).cloned();
@@ -201,11 +201,13 @@ impl App {
         }
         let dt = (now - self.last_tick).as_secs_f64().min(0.25);
         self.last_tick = now;
+        let wall = std::time::SystemTime::now();
+        let gap = wall.duration_since(self.last_wall);
+        let woke = gap.as_ref().map_or(true, |d| *d > SLEPT);
+        self.last_wall = wall;
+        self.expire_offsets(gap.map_or(0.0, |d| d.as_secs_f64() / 60.0));
         let (tb, tk) = self.target();
         // After sleep the schedule may have moved on: show the right level at once instead of fading to it.
-        let wall = std::time::SystemTime::now();
-        let woke = wall.duration_since(self.last_wall).map_or(true, |d| d > SLEPT);
-        self.last_wall = wall;
         if woke {
             self.shown = (tb, tk);
             self.last_apply = now - REAPPLY;
@@ -252,6 +254,20 @@ impl App {
                 eprintln!("ember: could not save settings: {e}");
                 self.notice = Some(format!("Couldn't save your settings: {e}"));
             }
+        }
+    }
+
+    /// Drops a hand adjustment once the profile starts its next fade, so it never lingers into the next day.
+    fn expire_offsets(&mut self, gap: f64) {
+        let (prev, now) = (self.last_minute, sys::local_minutes());
+        self.last_minute = now;
+        let p = self.profile();
+        let (b, k) = (p.b.fade_started(prev, now, gap), p.k.fade_started(prev, now, gap));
+        if b {
+            self.off_b = 0.0;
+        }
+        if k {
+            self.off_k = 0.0;
         }
     }
 
@@ -712,6 +728,7 @@ fn main() {
         last_apply: now,
         last_tick: now,
         last_wall: std::time::SystemTime::now(),
+        last_minute: sys::local_minutes(),
         last_push: now,
         save_at: None,
         animating: false,
