@@ -87,9 +87,12 @@ pub struct Profile {
     pub linked: bool,
     #[serde(default)]
     pub speed: Speed,
-    /// Programs (exe names, lower case) that switch to this profile while they are in front.
+    /// Programs (exe names, lower case) that switch to this profile while they run.
     #[serde(default)]
     pub apps: Vec<String>,
+    /// The ones in `apps` that only count while they are in front.
+    #[serde(default, rename = "focusApps")]
+    pub focus_apps: Vec<String>,
     pub b: Channel,
     pub k: Channel,
 }
@@ -145,7 +148,7 @@ fn default_hotkeys() -> BTreeMap<String, String> {
 
 fn profile(id: &str, name: &str, b: (f64, f64), k: (f64, f64), eve: (f64, f64), mor: (f64, f64)) -> Profile {
     let ch = |day, night| Channel { day, night, eve_start: eve.0, eve_dur: eve.1, mor_start: mor.0, mor_dur: mor.1 };
-    Profile { id: id.into(), name: name.into(), linked: true, speed: Speed::Normal, apps: vec![], b: ch(b.0, b.1), k: ch(k.0, k.1) }
+    Profile { id: id.into(), name: name.into(), linked: true, speed: Speed::Normal, apps: vec![], focus_apps: vec![], b: ch(b.0, b.1), k: ch(k.0, k.1) }
 }
 
 impl Default for Settings {
@@ -177,9 +180,10 @@ fn clean_names(list: &mut Vec<String>) {
 
 impl Settings {
     /// The profile programs switch to: the one whose program is in front, else the current one while any of its
-    /// programs still runs, else the first profile with a running program. None when none of them runs.
+    /// programs still runs, else the first profile with a running program. Programs in `focus_apps` only count in front.
+    /// None when no program counts.
     pub fn auto_profile(&self, front: Option<&str>, running: &std::collections::HashSet<String>, current: Option<&str>) -> Option<String> {
-        let runs = |p: &&Profile| p.apps.iter().any(|a| running.contains(a));
+        let runs = |p: &&Profile| p.apps.iter().any(|a| running.contains(a) && !p.focus_apps.contains(a));
         front
             .and_then(|exe| self.profiles.iter().find(|p| p.apps.iter().any(|a| a == exe)))
             .or_else(|| current.and_then(|id| self.profiles.iter().find(|p| p.id == id)).filter(runs))
@@ -211,6 +215,8 @@ impl Settings {
         clean_names(&mut self.exclude);
         for p in &mut self.profiles {
             clean_names(&mut p.apps);
+            clean_names(&mut p.focus_apps);
+            p.focus_apps.retain(|a| p.apps.contains(a));
             for (c, lo, hi) in [(&mut p.b, B_MIN, B_MAX), (&mut p.k, K_MIN, K_MAX)] {
                 c.day = c.day.clamp(lo, hi);
                 c.night = c.night.clamp(lo, hi);
@@ -328,5 +334,9 @@ mod tests {
         assert_eq!(s.auto_profile(None, &run(&["launcher.exe"]), Some("game")).as_deref(), Some("game"), "any of its programs keeps it");
         assert_eq!(s.auto_profile(Some("browser.exe"), &run(&["reader.exe"]), Some("game")).as_deref(), Some("read"), "moves to another running one");
         assert_eq!(s.auto_profile(Some("browser.exe"), &run(&[]), Some("game")), None, "nothing running: back to the default");
+        s.profiles[1].focus_apps = vec!["game.exe".into()];
+        assert_eq!(s.auto_profile(Some("game.exe"), &run(&["game.exe"]), None).as_deref(), Some("game"), "in focus");
+        assert_eq!(s.auto_profile(Some("ember.exe"), &run(&["game.exe"]), Some("game")), None, "focus only: running is not enough");
+        assert_eq!(s.auto_profile(Some("ember.exe"), &run(&["game.exe", "launcher.exe"]), Some("game")).as_deref(), Some("game"), "its other program still runs");
     }
 }

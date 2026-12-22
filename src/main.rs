@@ -97,8 +97,12 @@ struct App {
     /// A state push is waiting for the 30 ms gap; the next push carries settings only if they changed behind the UI's back.
     push_pending: bool,
     settings_dirty: bool,
-    /// Profile switched in by the program in front, if one of them lists it.
+    /// Profile that a program in front or running asks for.
     fg: Option<String>,
+    /// Set to `fg` when another profile was picked by hand over it; the pick wins until `fg` changes.
+    held: Option<String>,
+    /// The program last seen in front.
+    front: Option<String>,
     /// The excluded program that is running, if any; the screen stays neutral meanwhile.
     excluded: Option<String>,
     /// Programs on any Apps or exclude list that are running now, for the counters in the UI.
@@ -152,19 +156,20 @@ impl App {
         self.auto_id().and_then(|id| self.s.profiles.iter().find(|p| &p.id == id)).unwrap_or_else(|| self.s.active_profile())
     }
 
-    /// The profile a program in front switched to, unless auto switching is off.
+    /// The profile a program switched to, unless auto switching is off or another one was picked over it.
     fn auto_id(&self) -> Option<&String> {
-        self.fg.as_ref().filter(|_| self.s.auto_switch)
+        self.fg.as_ref().filter(|_| self.s.auto_switch && self.held != self.fg)
     }
 
     /// Looks at the front window and the running programs; true when either changed what Ember should do.
     fn scan(&mut self) -> bool {
-        let front = sys::foreground_exe();
+        // Windows briefly reports no front window while switching; that is not a loss of focus.
+        let front = sys::foreground_exe().or_else(|| self.front.clone());
         let listed = self.s.profiles.iter().flat_map(|p| &p.apps).chain(&self.s.exclude);
         let running = if self.s.exclude.is_empty() && listed.clone().next().is_none() { Default::default() } else { sys::running_exes() };
-        let fg = self.s.auto_profile(front.as_deref(), &running, self.fg.as_deref());
-        // The last program of an auto-switched profile closed: go back to the default profile.
-        if fg.is_none() && self.fg.is_some() && self.s.auto_switch {
+        let fg = self.s.auto_profile(front.as_deref().filter(|f| running.contains(*f)), &running, self.fg.as_deref());
+        // No program asks for a profile any more: go back to the default, unless another was picked meanwhile.
+        if fg.is_none() && self.fg.is_some() && self.held.is_none() && self.s.auto_switch && self.s.active != self.s.default_id() {
             self.s.active = self.s.default_id().to_string();
             self.save_at = Some(Instant::now() + Duration::from_millis(600));
         }
@@ -172,8 +177,12 @@ impl App {
         let mut apps_running: Vec<String> = listed.filter(|e| running.contains(*e)).cloned().collect();
         apps_running.sort();
         apps_running.dedup();
-        let changed = fg != self.fg || excluded != self.excluded || apps_running != self.apps_running;
+        if fg != self.held {
+            self.held = None;
+        }
+        let changed = fg != self.fg || front != self.front || excluded != self.excluded || apps_running != self.apps_running;
         self.fg = fg;
+        self.front = front;
         self.excluded = excluded;
         self.apps_running = apps_running;
         changed
@@ -280,7 +289,7 @@ impl App {
             "settings": with_settings.then_some(&self.s),
             "rt": { "offB": self.off_b, "offK": self.off_k, "b": b, "k": k, "sb": sb, "sk": sk,
                     "minute": sys::local_minutes(), "preview": self.preview, "effective": self.profile().id, "excluded": self.excluded,
-                    "auto": self.auto_id().is_some_and(|id| *id != self.s.active), "running": self.apps_running },
+                    "auto": self.auto_id().is_some_and(|id| *id != self.s.active), "running": self.apps_running, "front": self.front },
             "autostart": self.autostart,
             "update": {
                 "current": update::current(),
@@ -349,13 +358,20 @@ impl App {
         self.off_k = ((sk + self.off_k + dk).clamp(K_MIN, K_MAX)) - sk;
     }
 
-    fn cycle_profile(&mut self, step: isize) {
-        let n = self.s.profiles.len() as isize;
-        let i = self.s.profiles.iter().position(|p| p.id == self.s.active).unwrap_or(0) as isize;
-        self.s.active = self.s.profiles[(i + step).rem_euclid(n) as usize].id.clone();
+    /// A profile picked by hand wins over the one a program asked for.
+    fn pick(&mut self, id: String) {
+        self.held = self.fg.clone().filter(|f| *f != id);
+        self.s.active = id;
         self.off_b = 0.0;
         self.off_k = 0.0;
         self.settings_changed(false);
+    }
+
+    fn cycle_profile(&mut self, step: isize) {
+        let n = self.s.profiles.len() as isize;
+        let shown = &self.profile().id;
+        let i = self.s.profiles.iter().position(|p| p.id == *shown).unwrap_or(0) as isize;
+        self.pick(self.s.profiles[(i + step).rem_euclid(n) as usize].id.clone());
     }
 
     fn hotkey(&mut self, action: &str) {
@@ -389,6 +405,9 @@ impl App {
                     self.off_b = 0.0;
                     self.off_k = 0.0;
                 }
+                if !before.auto_switch && self.s.auto_switch {
+                    self.held = None;
+                }
                 if before.hotkeys != self.s.hotkeys {
                     self.register_hotkeys();
                 }
@@ -413,10 +432,7 @@ impl App {
             }
             Msg::Activate { id } => {
                 if self.s.profiles.iter().any(|p| p.id == id) {
-                    self.s.active = id;
-                    self.off_b = 0.0;
-                    self.off_k = 0.0;
-                    self.settings_changed(false);
+                    self.pick(id);
                     return;
                 }
             }
@@ -735,6 +751,8 @@ fn main() {
         push_pending: false,
         settings_dirty: true,
         fg: None,
+        held: None,
+        front: None,
         excluded: None,
         apps_running: Vec::new(),
         last_scan: now,

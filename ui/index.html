@@ -237,6 +237,10 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .drow .run { flex: none; display: none; align-items: center; gap: 6px; margin-left: auto; margin-right: 8px; color: #8fcaa4; font-size: 14px; }
 .drow .run::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #5fae7e; }
 .drow.on .run { display: flex; }
+.drow .st { width: 7px; height: 7px; border-radius: 50%; flex: none; background: color-mix(in srgb, var(--dim) 45%, transparent); transition: background .2s; } .drow.on .st { background: #5fae7e; }
+.drow .when { position: relative; display: grid; grid-template-columns: 1fr 1fr; flex: none; padding: 2px; border-radius: 99px; background: rgba(0,0,0,.22); --i: 0; }
+.drow .when::before { content: ""; position: absolute; inset: 2px 50% 2px 2px; border-radius: 99px; background: rgba(255,255,255,.12); transform: translateX(calc(var(--i) * 100%)); transition: transform .3s var(--spring); }
+.drow .when button { position: relative; width: auto; height: 26px; padding: 0 12px; border-radius: 99px; font-size: 14.5px; white-space: nowrap; transition: color .2s; } .drow .when button:hover { background: none; } .drow .when button[aria-checked="true"] { color: var(--text); }
 
 @media (max-width: 1000px) { .now { grid-template-columns: 1fr 1fr; } .now .speed { grid-column: 1 / -1; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
@@ -282,7 +286,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
         <span class="hist"><button class="ico" id="undo" aria-label="Undo. Hold to undo all." disabled><svg class="ring" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" pathLength="1"/></svg><span class="holdtip" aria-hidden="true">Hold to undo all</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button class="ico" id="redo" aria-label="Redo" title="Redo (Ctrl+Y)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span></div>
       <div class="sched-tools">
         <button class="chip" id="smart" title="Suggest fades from your local sunset and sunrise"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Suggest</span></button>
-        <button class="chip" id="apps" title="Use this profile while certain programs are in front"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg><span>Apps</span><b class="cnt"></b></button>
+        <button class="chip" id="apps" title="Use this profile while certain programs are in focus or running"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg><span>Apps</span><b class="cnt"></b></button>
       </div>
     </div>
     <div class="chart" id="chartB"><span class="ttl">Brightness</span><div class="lv"></div><div class="tip"></div></div>
@@ -360,15 +364,15 @@ let S = { settings: null, rt: { b: 100, k: 6500, sb: 100, sk: 6500, offB: 0, off
 const send = m => window.ipc ? window.ipc.postMessage(JSON.stringify(m)) : mock(m);
 let lastEdit = -1e9, lastTouch = -1e9, sendQueued = false;
 const queueSettings = () => { lastEdit = performance.now(); if (sendQueued) return; sendQueued = true; requestAnimationFrame(() => { sendQueued = false; send({ t: "settings", v: S.settings }); }); };
-/* The profile on screen: the one a program in front switched to, otherwise the one picked. Edits go to it too. */
+/* The profile on screen: the one a program switched to, otherwise the one picked. Edits go to it too. */
 const shownId = () => (S.rt?.auto && !S.rt.excluded ? S.rt.effective : S.settings.active);
 const profile = () => S.settings.profiles.find(p => p.id === shownId()) || S.settings.profiles.find(p => p.id === S.settings.active) || S.settings.profiles[0];
 
 /* ---------- undo / redo: kept per profile for this session ---------- */
 const HIST = {};
 const histOf = id => HIST[id] || (HIST[id] = { u: [], r: [] });
-function snap(j) {
-  const p = profile(), h = histOf(p.id); j = j || JSON.stringify(p);
+function snap(j, p = profile()) {
+  const h = histOf(p.id); j = j || JSON.stringify(p);
   if (h.u[h.u.length - 1] === j) return;
   h.u.push(j); if (h.u.length > 60) h.u.splice(1, 1);   // keep the oldest: "undo all" returns to it
   h.r.length = 0; renderHist();
@@ -423,18 +427,18 @@ function applyState() {
   // The tray menu only has room for the word; the program name is in its tooltip.
   // The tray menu shows one status at a time: paused, then adjusted (it can be clicked), then auto switched.
   const auto = rt.auto && !ex && !adj;
-  $$("[data-auto]").forEach(e => { e.classList.toggle("hide", !auto); if (auto) e.title = "A program in front switched to " + (S.settings.profiles.find(p => p.id === rt.effective)?.name || "its profile"); });
+  $$("[data-auto]").forEach(e => { e.classList.toggle("hide", !auto); if (auto) e.title = "A program switched to " + (S.settings.profiles.find(p => p.id === rt.effective)?.name || "its profile"); });
   $$("[data-adjusted]").forEach(e => e.classList.toggle("hide", !adj || !!ex));
   const anyApps = S.settings.profiles.some(p => p.apps?.length), aon = S.settings.autoSwitch !== false;
   $$("[data-autosw]").forEach(e => {
     e.classList.toggle("hide", !anyApps); e.setAttribute("aria-pressed", aon); $(".al", e).textContent = aon ? "Auto" : "Manual";
-    e.title = aon ? "Auto switching is on: programs in a profile's Apps list switch to it. Click for manual." : "Manual: the profile you pick stays, whatever program is in front. Click to switch automatically again.";
+    e.title = aon ? "Auto switching is on: programs in a profile's Apps list switch to it. Click for manual." : "Manual: the profile you pick stays, whatever programs are open. Click to switch automatically again.";
   });
   const shownP = S.settings.profiles.find(p => p.id === (rt.auto && !ex ? rt.effective : S.settings.active));
   if (VIEW === "popup" && shownP) $("#pCur").textContent = shownP.name;   // the tray names the profile that is applied
-  $$(".tile[data-id]").forEach(t => { const on = rt.auto && !ex && t.dataset.id === rt.effective, tag = $(".auto-tag", t); if (on && !tag) t.insertAdjacentHTML("beforeend", '<span class="auto-tag" title="Switched to by a program in front">Auto</span>'); else if (!on && tag) tag.remove(); });
+  $$(".tile[data-id]").forEach(t => { const on = rt.auto && !ex && t.dataset.id === rt.effective, tag = $(".auto-tag", t); if (on && !tag) t.insertAdjacentHTML("beforeend", '<span class="auto-tag" title="Switched to by a program">Auto</span>'); else if (!on && tag) tag.remove(); });
   renderUpdate(auto || (adj && !ex) || !!ex);
-  renderAppsCount(); $$(".drow[data-exe]").forEach(r => r.classList.toggle("on", isRunning(r.dataset.exe)));
+  renderAppsCount(); $$(".drow[data-exe]").forEach(r => r.classList.toggle("on", dlgOn(r.dataset.exe)));
   $$("[data-paused]").forEach(e => { e.classList.toggle("hide", !ex); if (ex) { $(".pt", e).textContent = e.closest(".pfoot") ? "Paused" : "Paused for " + pretty(ex); e.title = "Ember is off while " + ex + " runs"; } });
   $$("[data-power]").forEach(e => { e.setAttribute("aria-checked", on); $(".lbl", e).textContent = on ? "On" : "Off"; });
   $("#app").classList.toggle("off", !on);
@@ -504,8 +508,8 @@ function removeProfile(id) {
   queueSettings(); renderTiles(); renderHeader();
 }
 function activate(id) {
-  if (id === S.settings.active) return;
-  S.settings.active = id; lastEdit = performance.now();
+  if (id === shownId()) return;
+  S.settings.active = id; S.rt.auto = false;   // a pick wins over an auto switch lastEdit = performance.now();
   send({ t: "activate", id }); renderTiles(); renderHeader(); tweenTo(profile());
 }
 /* Names stay unique: a clash becomes "Name (2)", "Name (3)", and so on. */
@@ -556,7 +560,7 @@ $("#link")?.addEventListener("click", () => {
   else if (linkBak[p.id]) { Object.assign(p.k, linkBak[p.id]); delete linkBak[p.id]; }
   p.k = { ...p.k }; queueSettings(); renderHeader(); syncV(); renderCharts(); });
 $("#pPrev")?.addEventListener("click", () => stepProfile(-1)); $("#pNext")?.addEventListener("click", () => stepProfile(1));
-function stepProfile(d) { const ps = S.settings.profiles, i = ps.findIndex(p => p.id === S.settings.active); send({ t: "activate", id: ps[(i + d + ps.length) % ps.length].id }); }
+function stepProfile(d) { const ps = S.settings.profiles, i = ps.findIndex(p => p.id === shownId()); send({ t: "activate", id: ps[(i + d + ps.length) % ps.length].id }); }
 
 /* ---------- smart set: fades from sunset, season and latitude ---------- */
 const TZ_LAT = { Amsterdam: 52, Berlin: 52, London: 51.5, Paris: 49, Madrid: 40, Rome: 42, Stockholm: 59, Helsinki: 60, Oslo: 60, Moscow: 56, Istanbul: 41, Athens: 38, Lisbon: 39, Dublin: 53, Warsaw: 52, Vienna: 48, Zurich: 47, Brussels: 51,
@@ -830,28 +834,35 @@ function onKey(key, e) {
 /* ---------- program lists: Apps (per profile) and Exclude (global) ---------- */
 let dlg = null, dlgTimer = 0, running = [];
 const pretty = exe => exe.replace(/\.exe$/, "").replace(/^./, c => c.toUpperCase());
-const dlgList = () => dlg.kind === "apps" ? (profile().apps ||= []) : (S.settings.exclude ||= []);
+/* The Apps dialog stays on the profile it was opened for, even when an auto switch shows another one meanwhile. */
+const dlgProfile = () => S.settings.profiles.find(p => p.id === dlg.id) || profile();
+const dlgList = () => dlg.kind === "apps" ? (dlgProfile().apps ||= []) : (S.settings.exclude ||= []);
 const X = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg>", PLUS = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 5v14M5 12h14\"/></svg>";
 function dlgAdd(exe) {
   exe = String(exe || "").toLowerCase().trim(); const l = dlgList();
   if (!exe || l.includes(exe)) return;
-  if (dlg.kind === "apps") snap();
+  if (dlg.kind === "apps") { const p = dlgProfile(); snap(null, p); (p.focusApps ||= []).push(exe); }   // the less forceful choice is the default
   l.push(exe); queueSettings(); dlgRender();
 }
 const isRunning = exe => (S.rt?.running || []).includes(exe);
-/* "running/listed" on the Apps chip, e.g. 1/2 while one of the two programs runs. */
+/* Whether a listed program counts right now: in front if it is set to "In focus", otherwise running. */
+const counts = (p, exe) => p.focusApps?.includes(exe) ? S.rt?.front === exe : isRunning(exe);
+const dlgOn = exe => dlg?.kind === "apps" ? counts(dlgProfile(), exe) : isRunning(exe);
+/* "counting/listed" on the Apps chip, e.g. 1/2 while one of the two programs asks for this profile. */
 function renderAppsCount() {
   const b = $("#apps"); if (!b || !S.settings) return;
-  const apps = profile().apps || [], n = apps.length, on = apps.filter(isRunning).length;
+  const p = profile(), apps = p.apps || [], n = apps.length, on = apps.filter(a => counts(p, a)).length;
   b.setAttribute("aria-pressed", n > 0); $(".cnt", b).textContent = n ? on + "/" + n : "";
-  b.title = n ? on + " of " + n + " programs running" : "Use this profile while certain programs are in front";
+  b.title = n ? on + " of " + n + " programs active" : "Use this profile while certain programs are in focus or running";
 }
-function dlgRender() {
+function dlgRender(openOnly) {
   const l = dlgList(), added = $("#dAdded"), run = $("#dRun");
-  added.innerHTML = l.length ? "" : '<div class="dlg-empty">Nothing added yet.</div>';
-  l.forEach(exe => {
-    const r = document.createElement("div"); r.className = "drow" + (isRunning(exe) ? " on" : ""); r.dataset.exe = exe; r.innerHTML = '<span class="t"></span><span class="run">Running</span><button aria-label="Remove">' + X + "</button>";
-    $(".t", r).textContent = pretty(exe); $("button", r).addEventListener("click", () => { if (dlg.kind === "apps") snap(); l.splice(l.indexOf(exe), 1); queueSettings(); dlgRender(); });
+  if (!openOnly) added.innerHTML = l.length ? "" : '<div class="dlg-empty">Nothing added yet.</div>';
+  if (!openOnly) l.forEach(exe => {
+    const r = document.createElement("div"); const apps = dlg.kind === "apps"; r.className = "drow" + (dlgOn(exe) ? " on" : ""); r.dataset.exe = exe; r.title = exe;
+    r.innerHTML = (apps ? '<span class="st"></span><span class="t"></span><span class="when" role="radiogroup"><button role="radio">In focus</button><button role="radio">Running</button></span>' : '<span class="t"></span><span class="run">Running</span>') + '<button class="rm" aria-label="Remove">' + X + "</button>";
+    if (apps) wireWhen($(".when", r), exe);
+    $(".t", r).textContent = pretty(exe); $(".rm", r).addEventListener("click", () => { const l = dlgList(); if (apps) { const p = dlgProfile(); snap(null, p); p.focusApps = (p.focusApps || []).filter(a => a !== exe); } l.splice(l.indexOf(exe), 1); queueSettings(); dlgRender(); });
     added.appendChild(r);
   });
   const free = running.filter(a => !l.includes(a.exe));
@@ -863,13 +874,24 @@ function dlgRender() {
   });
   renderHeader(); renderExcl();
 }
+function wireWhen(el, exe) {
+  const bs = $$("button", el), paint = () => { const i = dlgProfile().focusApps?.includes(exe) ? 0 : 1; el.style.setProperty("--i", i); bs.forEach((b, j) => b.setAttribute("aria-checked", i === j)); };
+  el.setAttribute("aria-label", "When " + pretty(exe) + " switches to this profile");
+  bs.forEach((b, i) => b.addEventListener("click", () => {
+    const p = dlgProfile(), rest = (p.focusApps || []).filter(a => a !== exe);
+    if (b.getAttribute("aria-checked") === "true") return;
+    snap(null, p); p.focusApps = i ? rest : [...rest, exe];
+    queueSettings(); paint(); applyState();
+  }));
+  paint();
+}
 function openDialog(kind) {
   if (dlg) return;
   const el = document.createElement("div"); el.className = "dlg-wrap";
   el.innerHTML = '<div class="dlg" role="dialog" aria-modal="true"><div class="dlg-h"><h3></h3><button class="icon-btn" aria-label="Close">' + X + '</button></div><p class="dlg-p"></p><div class="dlg-sec">Added</div><div class="dlg-list" id="dAdded"></div><div class="dlg-sec">Open now</div><div class="dlg-list" id="dRun"></div><div class="dlg-f"><button class="chip" id="dBrowse">Browse…</button></div></div>';
   $("h3", el).textContent = kind === "apps" ? "Apps for " + profile().name : "Exclude programs";
-  $(".dlg-p", el).textContent = kind === "apps" ? "This profile switches on while one of these is in front." : "Ember turns itself off while one of these is running.";
-  document.body.appendChild(el); dlg = { el, kind }; running = [];
+  $(".dlg-p", el).textContent = kind === "apps" ? "Ember switches to this profile while an app is in focus, or for as long as it is running." : "Ember turns itself off while one of these is running.";
+  document.body.appendChild(el); dlg = { el, kind, id: profile().id }; running = [];
   $(".icon-btn", el).addEventListener("click", closeDialog); el.addEventListener("pointerdown", e => { if (e.target === el) closeDialog(); });
   $("#dBrowse").addEventListener("click", () => send({ t: "pickExe" }));
   dlgRender(); send({ t: "listApps" }); dlgTimer = setInterval(() => send({ t: "listApps" }), 3000);
@@ -878,7 +900,7 @@ function openDialog(kind) {
 function closeDialog() {
   if (!dlg) return; const { el } = dlg; dlg = null; clearInterval(dlgTimer); el.classList.remove("in"); setTimeout(() => el.remove(), 260);
 }
-window.__apps = list => { if (dlg) { running = list.filter(a => a.exe !== "ember.exe"); dlgRender(); } };
+window.__apps = list => { if (dlg) { running = list.filter(a => a.exe !== "ember.exe"); dlgRender(true); } };
 window.__picked = exe => { if (dlg && exe) dlgAdd(exe); };
 document.addEventListener("keydown", e => { if (dlg && e.key === "Escape") { e.stopPropagation(); closeDialog(); } }, true);
 $("#apps")?.addEventListener("click", () => openDialog("apps"));
