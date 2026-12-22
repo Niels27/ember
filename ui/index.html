@@ -181,7 +181,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 11px 0 3px; }
 .dh { display: flex; justify-content: space-between; align-items: center; }
 .krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); }
-.krow .lab { font-size: 17.5px; } .krow .pin { margin-left: auto; flex: none; } .krow .err { color: var(--bad); font-size: 16px; }
+.krow .lab { font-size: 17.5px; } .krow .ontop { margin-left: auto; flex: none; } .krow .err { color: var(--bad); font-size: 16px; }
 .key { width: 186px; flex: none; white-space: nowrap; padding: 4px 6px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); font-size: 16px; text-align: center; transition: border-color .2s, background .2s; }
 .key:hover { border-color: rgba(255,255,255,.25); }
 .key.listen { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, var(--panel2)); color: var(--amber); animation: breathe 1.2s ease-in-out infinite; }
@@ -916,7 +916,7 @@ const ACTIONS = [
 const KEYNAMES = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", PageUp: "Page Up", PageDown: "Page Down", Equal: "=", Minus: "-", Backquote: "`", Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Space: "Space" };
 const prettyKey = s => !s ? "Not set" : s.split("+").map(p => ({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", super: "Win" }[p.toLowerCase()] || KEYNAMES[p] || p.replace(/^Key|^Digit/, "").replace(/^Numpad/, "Num "))).join(" + ");
 let listening = null;
-const PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16v5M8 3h8M9 3v6l-3 4v3h12v-3l-3-4V3"/></svg>';
+const ON_TOP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z" fill="currentColor"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17l9 5 9-5"/></svg>';
 function promptAdmin() {
   if (dlg) return;
   const el = document.createElement("div"); el.className = "dlg-wrap";
@@ -942,7 +942,7 @@ function renderKeys() {
       b.addEventListener("click", () => { listening = id; renderKeys(); b.focus(); });
       b.addEventListener("blur", () => { if (listening === id) { listening = null; renderKeys(); } });
       if (top) {
-        const t = document.createElement("button"), on = !!S.settings[top]; t.className = "chip round pin"; t.innerHTML = PIN;
+        const t = document.createElement("button"), on = !!S.settings[top]; t.className = "chip round ontop"; t.innerHTML = ON_TOP;
         t.setAttribute("aria-pressed", on); t.setAttribute("aria-label", label + " on top of other windows"); t.title = on ? "Opens on top of other windows. Click to turn off." : "Open on top of other windows";
         t.addEventListener("click", () => { S.settings[top] = !on; queueSettings(); renderKeys(); if (!on && !S.admin) promptAdmin(); });
         b.before(t);
