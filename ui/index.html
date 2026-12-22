@@ -478,7 +478,7 @@ function renderTiles() {
       const sig = JSON.stringify([p.name, p.b, p.k, clock12()]);
       if (el._sig !== sig) { el._sig = sig; $(".face", el).innerHTML = miniSvg(p) + '<span class="nm"></span><span class="meta">' + fmtRange(p.b.eveStart, p.b.eveDur) + "</span>"; $(".nm", el).textContent = p.name; }
       el.style.setProperty("--tc", nightColor(p)); el.classList.toggle("one", !many || p.id === S.settings.profiles[0].id);
-      $(".face", el).title = p.id === S.settings.profiles[0].id ? "Default profile. Ember returns to it when the programs of an auto-switched profile close." : "";
+      $(".face", el).title = p.id === S.settings.profiles[0].id ? "Default profile. It can't be renamed or deleted." : "";
       $(".face", el).setAttribute("aria-pressed", p.id === act);
       if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);   // only move out-of-place tiles so entrance animations don't replay
       i++;

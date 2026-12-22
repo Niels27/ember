@@ -191,11 +191,6 @@ impl Settings {
             .map(|p| p.id.clone())
     }
 
-    /// The first profile is the default: it cannot be deleted and auto switching returns to it.
-    pub fn default_id(&self) -> &str {
-        &self.profiles[0].id
-    }
-
     pub fn active_profile(&self) -> &Profile {
         self.profiles.iter().find(|p| p.id == self.active).unwrap_or(&self.profiles[0])
     }
@@ -333,7 +328,7 @@ mod tests {
         assert_eq!(s.auto_profile(Some("browser.exe"), &run(&["game.exe", "reader.exe"]), Some("game")).as_deref(), Some("game"), "stays while its program runs");
         assert_eq!(s.auto_profile(None, &run(&["launcher.exe"]), Some("game")).as_deref(), Some("game"), "any of its programs keeps it");
         assert_eq!(s.auto_profile(Some("browser.exe"), &run(&["reader.exe"]), Some("game")).as_deref(), Some("read"), "moves to another running one");
-        assert_eq!(s.auto_profile(Some("browser.exe"), &run(&[]), Some("game")), None, "nothing running: back to the default");
+        assert_eq!(s.auto_profile(Some("browser.exe"), &run(&[]), Some("game")), None, "nothing running: back to the picked profile");
         s.profiles[1].focus_apps = vec!["game.exe".into()];
         assert_eq!(s.auto_profile(Some("game.exe"), &run(&["game.exe"]), None).as_deref(), Some("game"), "in focus");
         assert_eq!(s.auto_profile(Some("ember.exe"), &run(&["game.exe"]), Some("game")), None, "focus only: running is not enough");
