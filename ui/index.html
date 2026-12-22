@@ -175,14 +175,14 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .off #chartB, .off #chartK { opacity: .45; transition: opacity .3s; }
 
 .scrim { position: fixed; inset: 0; background: rgba(8,6,12,.55); opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 5; }
-.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 380px; max-width: 100%; z-index: 6; background: #181420; border-left: 1px solid var(--line); padding: 18px 22px; overflow-y: auto; transform: translateX(104%); transition: transform .5s cubic-bezier(.2, .9, .25, 1); box-shadow: -30px 0 60px rgba(0,0,0,.4); }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 412px; max-width: 100%; scrollbar-width: thin; scrollbar-color: #3a3348 transparent; z-index: 6; background: #181420; border-left: 1px solid var(--line); padding: 14px 22px 12px; overflow-y: auto; transform: translateX(104%); transition: transform .5s cubic-bezier(.2, .9, .25, 1); box-shadow: -30px 0 60px rgba(0,0,0,.4); }
 .open .scrim { opacity: 1; pointer-events: auto; } .open .drawer { transform: none; }
-.drawer h2 { font-size: 23px; font-weight: 600; } .drawer .lead { color: var(--dim); font-size: 16.5px; margin: 4px 0 14px; }
-.drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 11px 0 4px; }
+.drawer h2 { font-size: 23px; font-weight: 600; } .drawer .lead { color: var(--dim); font-size: 16.5px; margin: 2px 0 8px; }
+.drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 11px 0 3px; }
 .dh { display: flex; justify-content: space-between; align-items: center; }
 .krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); }
-.krow .lab { font-size: 17.5px; } .krow .err { color: var(--bad); font-size: 16px; }
-.key { min-width: 150px; padding: 6px 12px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); font-size: 16.5px; text-align: center; transition: border-color .2s, background .2s; }
+.krow .lab { font-size: 17.5px; } .krow .pin { margin-left: auto; flex: none; } .krow .err { color: var(--bad); font-size: 16px; }
+.key { width: 186px; flex: none; white-space: nowrap; padding: 4px 6px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); font-size: 16px; text-align: center; transition: border-color .2s, background .2s; }
 .key:hover { border-color: rgba(255,255,255,.25); }
 .key.listen { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, var(--panel2)); color: var(--amber); animation: breathe 1.2s ease-in-out infinite; }
 .key.bad { border-color: var(--bad); } .key.none { color: var(--faint); }
@@ -300,7 +300,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
     <p class="lead" title="Backspace clears a shortcut, Esc cancels. Shortcuts work in every app.">Click a shortcut, then press its new keys.</p>
     <div id="keys"></div>
     <h3>System</h3>
-    <div class="krow"><span class="lab">Start with Windows<br><span style="color:var(--faint);font-size:14px">Runs quietly in the tray</span></span><button class="switch" id="auto" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
+    <div class="krow"><span class="lab">Start with Windows</span><button class="switch" id="auto" title="Runs quietly in the tray" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
     <div class="krow"><span class="lab">Close button quits<br><span style="color:var(--faint);font-size:14px">Off keeps Ember running in the tray</span></span><button class="switch" id="quitclose" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
     <div class="krow"><span class="lab">Exclude programs<br><span style="color:var(--faint);font-size:14px">Ember pauses while they run</span></span><button class="chip" id="excl"><span>Choose</span></button></div>
     <div class="krow"><span class="lab">12-hour clock</span><button class="switch" id="clk12" role="switch" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
@@ -911,15 +911,27 @@ function renderExcl() { const n = (S.settings?.exclude || []).length, b = $("#ex
 const ACTIONS = [
   ["Profiles", [["next", "Next profile"], ["prev", "Previous profile"], ["toggle", "Turn Ember on or off"]]],
   ["Adjust now", [["brUp", "Brighter"], ["brDown", "Dimmer"], ["warmer", "Warmer"], ["cooler", "Cooler"], ["reset", "Back to profile"]]],
+  ["Open", [["openMain", "Open Ember", "onTopMain"], ["openTray", "Open tray", "onTopTray"]]],
 ];
 const KEYNAMES = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", PageUp: "Page Up", PageDown: "Page Down", Equal: "=", Minus: "-", Backquote: "`", Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Space: "Space" };
 const prettyKey = s => !s ? "Not set" : s.split("+").map(p => ({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", super: "Win" }[p.toLowerCase()] || KEYNAMES[p] || p.replace(/^Key|^Digit/, "").replace(/^Numpad/, "Num "))).join(" + ");
 let listening = null;
+const PIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16v5M8 3h8M9 3v6l-3 4v3h12v-3l-3-4V3"/></svg>';
+function promptAdmin() {
+  if (dlg) return;
+  const el = document.createElement("div"); el.className = "dlg-wrap";
+  el.innerHTML = '<div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="admT"><div class="dlg-h"><h3 id="admT">Full-screen apps</h3></div><p class="dlg-p">Opening on top of full-screen apps may only work while Ember runs as administrator. Other windows work without it.</p><div class="dlg-actions"><button class="chip" id="admNo">Not now</button><button class="chip accent" id="admYes">Run as administrator</button></div></div>';
+  document.body.appendChild(el); dlg = { el, kind: "admin" };
+  $("#admNo", el).addEventListener("click", closeDialog);
+  $("#admYes", el).addEventListener("click", () => { closeDialog(); send({ t: "runAsAdmin" }); });
+  el.addEventListener("pointerdown", e => { if (e.target === el) closeDialog(); });
+  requestAnimationFrame(() => { el.classList.add("in"); $("#admYes", el).focus(); });
+}
 function renderKeys() {
   const box = $("#keys"); if (!box) return; box.innerHTML = "";
   for (const [group, items] of ACTIONS) {
     const h = document.createElement("h3"); h.textContent = group; box.appendChild(h);
-    for (const [id, label] of items) {
+    for (const [id, label, top] of items) {
       const row = document.createElement("div"); row.className = "krow";
       const bad = S.errors.includes(id), val = S.settings.hotkeys[id];
       row.innerHTML = '<span class="lab"></span><button class="key"></button>';
@@ -929,6 +941,12 @@ function renderKeys() {
       if (bad) { const err = document.createElement("span"); err.className = "err"; err.textContent = "In use by another app"; row.firstChild.appendChild(document.createElement("br")); row.firstChild.appendChild(err); }
       b.addEventListener("click", () => { listening = id; renderKeys(); b.focus(); });
       b.addEventListener("blur", () => { if (listening === id) { listening = null; renderKeys(); } });
+      if (top) {
+        const t = document.createElement("button"), on = !!S.settings[top]; t.className = "chip round pin"; t.innerHTML = PIN;
+        t.setAttribute("aria-pressed", on); t.setAttribute("aria-label", label + " on top of other windows"); t.title = on ? "Opens on top of other windows. Click to turn off." : "Open on top of other windows";
+        t.addEventListener("click", () => { S.settings[top] = !on; queueSettings(); renderKeys(); if (!on && !S.admin) promptAdmin(); });
+        b.before(t);
+      }
       box.appendChild(row);
     }
   }
@@ -937,7 +955,7 @@ function renderKeys() {
   const q = $("#quitclose"), qc = !!S.settings?.quitOnClose; if (q) { q.setAttribute("aria-checked", qc); $(".lbl", q).textContent = qc ? "On" : "Off"; }
 }
 addEventListener("keydown", e => {
-  if (!listening) { if (e.key === "Escape") { VIEW === "popup" ? send({ t: "hide" }) : closeDrawer(); } return; }
+  if (!listening) { if (e.key === "Escape" && !dlg) { VIEW === "popup" ? send({ t: "hide" }) : closeDrawer(); } return; }
   e.preventDefault(); e.stopPropagation();
   if (e.key === "Escape") { listening = null; return renderKeys(); }
   if (e.key === "Backspace" || e.key === "Delete") { S.settings.hotkeys[listening] = ""; listening = null; queueSettings(); return renderKeys(); }

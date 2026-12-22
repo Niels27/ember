@@ -133,6 +133,7 @@ struct OpenFileName {
 unsafe extern "system" {
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
     fn CloseHandle(h: *mut c_void) -> i32;
+    fn GetCurrentProcess() -> *mut c_void;
     fn QueryFullProcessImageNameW(h: *mut c_void, flags: u32, buf: *mut u16, size: *mut u32) -> i32;
     fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> isize;
     fn Process32FirstW(snap: isize, e: *mut ProcessEntry) -> i32;
@@ -141,11 +142,21 @@ unsafe extern "system" {
 #[link(name = "user32")]
 unsafe extern "system" {
     fn GetForegroundWindow() -> isize;
+    fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
     fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
     fn EnumWindows(cb: unsafe extern "system" fn(isize, isize) -> i32, param: isize) -> i32;
     fn IsWindowVisible(hwnd: isize) -> i32;
     fn GetWindow(hwnd: isize, cmd: u32) -> isize;
     fn GetWindowTextW(hwnd: isize, buf: *mut u16, max: i32) -> i32;
+}
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn OpenProcessToken(process: *mut c_void, access: u32, token: *mut *mut c_void) -> i32;
+    fn GetTokenInformation(token: *mut c_void, class: i32, info: *mut c_void, size: u32, len: *mut u32) -> i32;
+}
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn ShellExecuteW(owner: isize, verb: *const u16, file: *const u16, args: *const u16, dir: *const u16, show: i32) -> isize;
 }
 #[link(name = "comdlg32")]
 unsafe extern "system" {
@@ -154,6 +165,37 @@ unsafe extern "system" {
 #[link(name = "dwmapi")]
 unsafe extern "system" {
     fn DwmGetWindowAttribute(hwnd: isize, attr: u32, value: *mut c_void, size: u32) -> i32;
+}
+
+/// Whether this process runs as administrator.
+pub fn is_elevated() -> bool {
+    unsafe {
+        let mut token = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), 0x8, &mut token) == 0 {
+            return false; // TOKEN_QUERY refused
+        }
+        let (mut elevated, mut len) = (0u32, 0u32);
+        let ok = GetTokenInformation(token, 20, &mut elevated as *mut u32 as *mut c_void, 4, &mut len) != 0; // TokenElevation
+        CloseHandle(token);
+        ok && elevated != 0
+    }
+}
+
+/// Starts `exe` as administrator, which shows the Windows prompt. False if that was refused.
+pub fn run_as_admin(exe: &std::path::Path, args: &str) -> bool {
+    let (verb, exe, args) = (wide("runas"), wide(&exe.to_string_lossy()), wide(args));
+    // Success is any value above 32.
+    unsafe { ShellExecuteW(0, verb.as_ptr(), exe.as_ptr(), args.as_ptr(), std::ptr::null(), 1) > 32 }
+}
+
+/// The window in front, 0 while Windows is switching.
+pub fn foreground_window() -> isize {
+    unsafe { GetForegroundWindow() }
+}
+
+/// Puts `hwnd` right behind `front`. Leaving the always-on-top layer alone would still keep it over normal windows.
+pub fn place_behind(hwnd: isize, front: isize) {
+    unsafe { SetWindowPos(hwnd, front, 0, 0, 0, 0, 0x13) }; // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
 }
 
 fn base_name(path: &str) -> String {

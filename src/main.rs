@@ -67,6 +67,8 @@ enum Msg {
     Autostart { on: bool },
     ListApps,
     PickExe,
+    /// Restart elevated, so the open shortcuts also work over programs that run as administrator.
+    RunAsAdmin,
     CheckUpdate,
     InstallUpdate,
     /// "Don't remind me about this version" in the important-update prompt.
@@ -124,8 +126,11 @@ struct App {
     proxy: EventLoopProxy<Ev>,
     ctx: WebContext,
     main: Option<(WebView, Window)>,
+    /// The main window was opened over everything else; true once it has been in front.
+    main_top: Option<bool>,
     popup: (WebView, Window),
-    _tray: TrayIcon,
+    tray: TrayIcon,
+    elevated: bool,
     hk: GlobalHotKeyManager,
     hk_keys: Vec<HotKey>,
     hk_ids: HashMap<u32, String>,
@@ -164,7 +169,8 @@ impl App {
     /// Looks at the front window and the running programs; true when either changed what Ember should do.
     fn scan(&mut self) -> bool {
         // Windows briefly reports no front window while switching; that is not a loss of focus.
-        let front = sys::foreground_exe().or_else(|| self.front.clone());
+        // The tray menu is a quick look over the current program, so it does not count as leaving it either.
+        let front = if self.popup.1.is_visible() { None } else { sys::foreground_exe() }.or_else(|| self.front.clone());
         let listed = self.s.profiles.iter().flat_map(|p| &p.apps).chain(&self.s.exclude);
         let running = if self.s.exclude.is_empty() && listed.clone().next().is_none() { Default::default() } else { sys::running_exes() };
         let fg = self.s.auto_profile(front.as_deref().filter(|f| running.contains(*f)), &running, self.fg.as_deref());
@@ -234,6 +240,7 @@ impl App {
             self.applied = self.shown;
             self.last_apply = now;
         }
+        self.lower_main();
         // Safety net for a focus loss that arrived during the grace period.
         if self.popup.1.is_visible() && self.popup_shown.elapsed() > POPUP_GRACE && !self.popup.1.is_focused() {
             self.popup.1.set_visible(false);
@@ -252,7 +259,7 @@ impl App {
         } else if since_push >= Duration::from_secs(1) {
             self.push(true);
         }
-        if self.save_at.is_some_and(|t| now >= t) {
+        if self.save_at.is_some_and(|t| now >= t || self.quit) {
             self.save_at = None;
             if let Err(e) = schedule::save(&self.s) {
                 eprintln!("ember: could not save settings: {e}");
@@ -286,6 +293,7 @@ impl App {
                     "minute": sys::local_minutes(), "preview": self.preview, "effective": self.profile().id, "excluded": self.excluded,
                     "auto": self.auto_id().is_some_and(|id| *id != self.s.active), "running": self.apps_running, "front": self.front },
             "autostart": self.autostart,
+            "admin": self.elevated,
             "update": {
                 "current": update::current(),
                 "available": self.upd.release.as_ref().map(|r| serde_json::json!({ "version": r.version, "important": r.important, "skipped": r.version == self.upd.skip, "page": r.page })),
@@ -369,8 +377,38 @@ impl App {
         self.pick(self.s.profiles[(i + step).rem_euclid(n) as usize].id.clone());
     }
 
-    fn hotkey(&mut self, action: &str) {
+    /// A main window opened on top stays there until another window takes over, then drops behind it.
+    fn lower_main(&mut self) {
+        let (Some(seen), Some((_, win))) = (self.main_top, &self.main) else { return };
+        let (hwnd, front) = (win.hwnd() as isize, sys::foreground_window());
+        if front == hwnd {
+            self.main_top = Some(true);
+        } else if front != 0 && seen {
+            self.main_top = None;
+            win.set_always_on_top(false);
+            sys::place_behind(hwnd, front);
+        }
+    }
+
+    fn hotkey(&mut self, action: &str, target: &EventLoopWindowTarget<Ev>) {
         match action {
+            "openMain" => {
+                self.open_main(target);
+                if let Some((_, win)) = &self.main {
+                    if self.s.on_top_main {
+                        win.set_always_on_top(true);
+                        self.main_top = Some(false);
+                    }
+                    win.set_focus();
+                }
+            }
+            "openTray" if self.popup.1.is_visible() => self.popup.1.set_visible(false),
+            "openTray" => {
+                let (pos, size) = self.tray.rect().map_or(((f64::MAX, f64::MAX), (0.0, 0.0)), |r| {
+                    ((r.position.x, r.position.y), (r.size.width as f64, r.size.height as f64))
+                });
+                self.show_popup(pos, size, self.s.on_top_tray);
+            }
             "toggle" => {
                 self.s.enabled = !self.s.enabled;
                 self.settings_changed(false);
@@ -458,6 +496,7 @@ impl App {
                 self.to_main(&format!("window.__picked&&window.__picked({})", serde_json::json!(picked)));
                 return;
             }
+            Msg::RunAsAdmin => self.run_as_admin(),
             Msg::CheckUpdate => self.check_update(true),
             Msg::InstallUpdate => self.download_update(),
             Msg::SkipUpdate { version } => {
@@ -502,8 +541,9 @@ impl App {
         self.main = Some((wv, win));
     }
 
-    fn show_popup(&mut self, pos: (f64, f64), size: (f64, f64)) {
+    fn show_popup(&mut self, pos: (f64, f64), size: (f64, f64), on_top: bool) {
         let win = &self.popup.1;
+        win.set_always_on_top(on_top);
         let (w, h) = {
             let s = win.outer_size();
             (s.width as f64, s.height as f64)
@@ -520,7 +560,7 @@ impl App {
             .unwrap_or((0.0, 0.0, 1920.0, 1080.0));
         // Right edges line up so Quit, the last button, sits right above the tray icon.
         let x = (pos.0 + size.0 - w + 12.0).clamp(mx + 8.0, mx + mw - w - 8.0);
-        let y = if pos.1 > my + mh / 2.0 { pos.1 - h - 10.0 } else { pos.1 + size.1 + 10.0 };
+        let y = if pos.1 > my + mh / 2.0 { pos.1 - h - 10.0 } else { pos.1 + size.1 + 10.0 }.clamp(my + 8.0, my + mh - h - 8.0);
         win.set_outer_position(PhysicalPosition::new(x, y));
         self.popup_shown = Instant::now();
         win.set_visible(true);
@@ -565,6 +605,18 @@ impl App {
     fn save_update_state(&mut self) {
         if let Err(e) = update::save_state(&self.upd) {
             eprintln!("ember: could not save the update state: {e}");
+        }
+    }
+
+    /// Starts an elevated copy that takes over once this one has quit.
+    fn run_as_admin(&mut self) {
+        let args = format!("{} {}", update::AFTER_UPDATE_ARG, std::process::id());
+        if std::env::current_exe().is_ok_and(|exe| sys::run_as_admin(&exe, &args)) {
+            self.quit = true;
+        } else {
+            eprintln!("ember: the restart as administrator was refused");
+            self.notice = Some("Ember wasn't restarted as administrator.".into());
+            self.notice_info = true;
         }
     }
 
@@ -636,12 +688,12 @@ impl App {
             Ev::Hotkey(e) => {
                 if e.state == HotKeyState::Pressed {
                     if let Some(action) = self.hk_ids.get(&e.id).cloned() {
-                        self.hotkey(&action);
+                        self.hotkey(&action, target);
                     }
                 }
             }
             Ev::Tray(TrayIconEvent::Click { button, button_state: MouseButtonState::Up, rect, .. }) => match button {
-                MouseButton::Right => self.show_popup((rect.position.x, rect.position.y), (rect.size.width as f64, rect.size.height as f64)),
+                MouseButton::Right => self.show_popup((rect.position.x, rect.position.y), (rect.size.width as f64, rect.size.height as f64), true),
                 MouseButton::Left => self.open_main(target),
                 _ => {}
             },
@@ -663,6 +715,7 @@ impl App {
             }
             // Closing the window frees its WebView; the app keeps running in the tray.
             self.main = None;
+            self.main_top = None;
             self.preview = None;
             self.changed();
         }
@@ -707,7 +760,13 @@ fn main() {
         }));
     }
 
-    let data_dir = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Ember").join(if dev { "webview-dev" } else { "webview" });
+    let elevated = sys::is_elevated();
+    let data_dir = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Ember").join(match (dev, elevated) {
+        (true, _) => "webview-dev",
+        // WebView2 refuses to share one folder between an elevated and a normal process.
+        (_, true) => "webview-admin",
+        _ => "webview",
+    });
     let mut ctx = WebContext::new(Some(data_dir));
 
     let popup_win = WindowBuilder::new()
@@ -763,8 +822,10 @@ fn main() {
         proxy,
         ctx,
         main: None,
+        main_top: None,
         popup: (popup_wv, popup_win),
-        _tray: tray,
+        tray,
+        elevated,
         hk: GlobalHotKeyManager::new().expect("could not start the hotkey manager"),
         hk_keys: vec![],
         hk_ids: HashMap::new(),

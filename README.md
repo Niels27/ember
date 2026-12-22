@@ -23,7 +23,7 @@ Ember is a Windows tray app for people who want their screens to fade at fixed t
 - Suggest fills in two-hour fades around your local sunset and sunrise, down to 60% and 3000 K. It uses Windows location services if they are allowed, otherwise it estimates from your time zone.
 - Per-program profiles: give a profile a list of programs and choose for each one whether it counts while it is in focus or for as long as it runs. When programs of several profiles count, the one in front decides. When none does any more, Ember goes back to the profile you last picked. A profile you pick yourself wins until the programs ask for a different one. The Apps button shows how many of them count right now (1/2), and the tray menu says Auto switched while one of them has taken over; that profile's tile is selected and tagged Auto. The Auto button next to the on/off switch turns this off for a while (Manual) without emptying the lists.
 - Exclude programs: Ember pauses and shows a neutral screen while any of them runs, which is useful for games and color work. The tray menu says Paused meanwhile.
-- Global hotkeys, all rebindable. The defaults use Ctrl+Alt: arrows for brighter, dimmer, warmer and cooler, Page Up and Page Down for the next and previous profile, End to turn Ember on or off and Home to go back to the profile after adjusting by hand.
+- Global hotkeys, all rebindable. The defaults use Ctrl+Alt: arrows for brighter, dimmer, warmer and cooler, Page Up and Page Down for the next and previous profile, End to turn Ember on or off and Home to go back to the profile after adjusting by hand. Insert opens the window and Enter opens the tray menu; the pin next to those two makes them open on top of other windows.
 - Right-click the tray icon for two quick sliders, left-click it to open the window.
 - Can start with Windows, hidden in the tray.
 - 24-hour or 12-hour clock (an option; 24-hour by default). In 12-hour mode you can type times like 7:30 PM, 7:30-9:30 PM or plain 24-hour times.
@@ -52,7 +52,7 @@ Because it uses the gamma ramp, Ember works on any monitor, including laptop pan
 ## Security and privacy
 
 - Network: no telemetry. Once a day, and when you click Check for updates, Ember asks `api.github.com` for the latest release of this repository; when you install an update it downloads `Ember.exe` and `SHA256SUMS.txt` from this repository's release. Turn off Check for updates daily in the options to stop the daily request. Suggest asks Windows location services for your position; if you turn those off it uses your time zone. The WebView2 runtime that draws the window is Microsoft's and follows its own settings.
-- Permissions: runs without admin rights.
+- Permissions: runs without admin rights. Windows blocks shortcuts and windows of normal programs over a program that runs as administrator, which some full-screen games do; for those, Ember can restart itself as administrator when you ask for it. That lasts until it quits. Games in exclusive full screen cannot be drawn over at all.
 - Files: settings in `%APPDATA%\Ember\settings.json` and the update check's state in `%APPDATA%\Ember\update.json`, the window's WebView2 data in `%LOCALAPPDATA%\Ember`. Start with Windows adds a per-user startup entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
 - Processes: to find the program in front and any excluded programs that are running, Ember reads the names of running processes. It does not read their windows or contents.
 

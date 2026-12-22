@@ -112,15 +112,20 @@ pub struct Settings {
     pub check_updates: bool,
     /// Show times as 7:30 PM instead of 19:30. Only the interface reads it.
     pub clock12: bool,
+    /// Whether the Open Ember and Open tray shortcuts put the window over everything else.
+    #[serde(rename = "onTopMain")]
+    pub on_top_main: bool,
+    #[serde(rename = "onTopTray")]
+    pub on_top_tray: bool,
     /// Programs (exe names, lower case) that turn Ember off while they run, mostly games.
     pub exclude: Vec<String>,
     pub hotkeys: BTreeMap<String, String>,
     pub profiles: Vec<Profile>,
 }
 
-pub const ACTIONS: [&str; 8] = ["toggle", "next", "prev", "brUp", "brDown", "warmer", "cooler", "reset"];
+pub const ACTIONS: [&str; 10] = ["toggle", "next", "prev", "brUp", "brDown", "warmer", "cooler", "reset", "openMain", "openTray"];
 
-const NEW_KEYS: [(&str, &str); 8] = [
+const NEW_KEYS: [(&str, &str); 10] = [
     ("toggle", "ctrl+alt+End"),
     ("next", "ctrl+alt+PageUp"),
     ("prev", "ctrl+alt+PageDown"),
@@ -129,6 +134,8 @@ const NEW_KEYS: [(&str, &str); 8] = [
     ("warmer", "ctrl+alt+ArrowLeft"),
     ("cooler", "ctrl+alt+ArrowRight"),
     ("reset", "ctrl+alt+Home"),
+    ("openMain", "ctrl+alt+Insert"),
+    ("openTray", "ctrl+alt+Enter"),
 ];
 /// The first release used four-key shortcuts; files that still hold exactly those get the shorter ones.
 const OLD_KEYS: [(&str, &str); 8] = [
@@ -160,6 +167,8 @@ impl Default for Settings {
             auto_switch: true,
             check_updates: true,
             clock12: false,
+            on_top_main: false,
+            on_top_tray: false,
             exclude: vec![],
             hotkeys: default_hotkeys(),
             profiles: vec![profile("default", "Default", (100.0, 65.0), (6500.0, 3400.0), (1200.0, 90.0), (390.0, 90.0))],
@@ -306,7 +315,7 @@ mod tests {
 
     #[test]
     fn sanitize_repairs_bad_files() {
-        let mut s = Settings { active: "gone".into(), profiles: vec![], hotkeys: Default::default(), enabled: true, quit_on_close: false, auto_switch: true, check_updates: true, clock12: false, exclude: vec![] };
+        let mut s = Settings { active: "gone".into(), profiles: vec![], hotkeys: Default::default(), enabled: true, quit_on_close: false, auto_switch: true, check_updates: true, clock12: false, on_top_main: false, on_top_tray: false, exclude: vec![] };
         s.sanitize();
         assert_eq!(s.active_profile().id, s.profiles[0].id);
         assert_eq!(s.hotkeys.len(), ACTIONS.len());
