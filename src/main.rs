@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod calibration;
 mod gamma;
+mod hdr;
 mod icon;
 mod schedule;
 mod sys;
@@ -89,6 +91,7 @@ struct App {
     preview: Option<f64>,
     shown: (f64, f64),
     applied: (f64, f64),
+    screens: gamma::Screens,
     last_apply: Instant,
     last_tick: Instant,
     last_wall: std::time::SystemTime,
@@ -236,7 +239,7 @@ impl App {
         let moved = (self.shown.0 - self.applied.0).abs() >= 0.02 || (self.shown.1 - self.applied.1).abs() >= 0.5;
         // Re-applying now and then recovers from drivers, games and other tools resetting the ramp.
         if moved || now - self.last_apply >= REAPPLY {
-            gamma::apply(self.shown.0 / 100.0, self.shown.1);
+            self.screens.apply(self.shown.0 / 100.0, self.shown.1);
             self.applied = self.shown;
             self.last_apply = now;
         }
@@ -287,11 +290,13 @@ impl App {
         self.push_pending = false;
         let (b, k) = self.target();
         let (sb, sk) = self.scheduled();
+        // At neutral there is nothing a display could fail to show.
+        let issues = if (b, k) == (B_MAX, K_MAX) { Vec::new() } else { self.screens.issues() };
         let state = serde_json::json!({
             "settings": with_settings.then_some(&self.s),
             "rt": { "offB": self.off_b, "offK": self.off_k, "b": b, "k": k, "sb": sb, "sk": sk,
                     "minute": sys::local_minutes(), "preview": self.preview, "effective": self.profile().id, "excluded": self.excluded,
-                    "auto": self.auto_id().is_some_and(|id| *id != self.s.active), "running": self.apps_running, "front": self.front },
+                    "auto": self.auto_id().is_some_and(|id| *id != self.s.active), "running": self.apps_running, "front": self.front, "issues": issues },
             "autostart": self.autostart,
             "admin": self.elevated,
             "update": {
@@ -795,6 +800,7 @@ fn main() {
         preview: None,
         shown: (B_MAX, K_MAX),
         applied: (-1.0, -1.0),
+        screens: Default::default(),
         last_apply: now,
         last_tick: now,
         last_wall: std::time::SystemTime::now(),

@@ -47,7 +47,9 @@ The gear button lists the shortcuts and the system options: start with Windows, 
 
 Ember works out the brightness and color temperature for the current time from the active profile and applies them to every attached display through the Windows gamma ramp. Fades follow a smooth curve, and changes you make by hand ease in at the chosen fade speed. A change by hand sits on top of the profile, so fades keep running. It lasts until the next fade starts, until you go back to the profile or until you pick another one. Brightness scales the ramp; color temperature is converted to red, green and blue factors with Tanner Helland's approximation.
 
-Because it uses the gamma ramp, Ember works on any monitor, including laptop panels and TVs, but it is a software filter: the backlight stays as bright as it is. Windows ignores gamma ramps while HDR is on. Some graphics drivers limit how far a gamma ramp can go, so very low brightness or very warm settings may stop at the driver's limit.
+Because it uses the gamma ramp, Ember works on any monitor, including laptop panels and TVs, but it is a software filter: the backlight stays as bright as it is. Gamma ramps do not work reliably while Windows HDR is on. Some graphics drivers limit how far a gamma ramp can go, so very low brightness or very warm settings may stop at the driver's limit. In both cases Ember names the monitor in a notice in its window and tray menu.
+
+On a calibrated monitor Ember works on top of the calibration in its color profile (the `vcgt` tag, or the result of the Windows calibration wizard), and goes back to that calibration at neutral and when it quits. Colors are only accurate at 100% and 6500 K; use the exclude list for programs that need them.
 
 ## Security and privacy
 

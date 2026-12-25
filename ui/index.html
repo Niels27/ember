@@ -187,7 +187,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .key.listen { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, var(--panel2)); color: var(--amber); animation: breathe 1.2s ease-in-out infinite; }
 .key.bad { border-color: var(--bad); } .key.none { color: var(--faint); }
 @keyframes breathe { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 25%, transparent); } }
-.toast { position: fixed; left: 50%; bottom: 16px; transform: translate(-50%, 30px); padding: 9px 15px; border-radius: 12px; background: #3a1f1f; border: 1px solid var(--bad); color: #ffd9d2; opacity: 0; pointer-events: none; transition: all .4s var(--spring); z-index: 9; max-width: 90%; }
+.toast { position: fixed; left: 50%; bottom: 16px; transform: translate(-50%, 30px); padding: 9px 15px; border-radius: 12px; background: #3a1f1f; border: 1px solid var(--bad); color: #ffd9d2; opacity: 0; pointer-events: none; transition: all .4s var(--spring); z-index: 9; width: max-content; max-width: min(90%, 640px); }
 .toast.info { background: var(--panel2); border-color: color-mix(in srgb, var(--amber) 50%, transparent); color: var(--text); }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
@@ -222,6 +222,9 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .paused.hide { display: none; }
 /* A newer version: amber, the app's accent, and clickable. */
 .paused.upd { cursor: pointer; background: color-mix(in srgb, var(--amber) 15%, var(--panel2)); border-color: color-mix(in srgb, var(--amber) 45%, transparent); color: var(--amber); }
+/* A monitor can't show the current setting; a click explains why. */
+.paused.warn { cursor: pointer; background: color-mix(in srgb, var(--amber) 15%, var(--panel2)); border-color: color-mix(in srgb, var(--amber) 45%, transparent); color: var(--amber); }
+.paused.warn .dot { background: var(--amber); }
 .paused.upd svg { width: 15px; height: 15px; flex: none; }
 #gear { position: relative; }
 #gear.has-update::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--panel2); }
@@ -251,6 +254,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
   <header class="only-main">
     <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#ffa857" transform="translate(0 -3)"><path d="M7 38a25 25 0 0 1 50 0z"/><rect x="7" y="44" width="50" height="5" rx="2.5" opacity=".65"/><rect x="15" y="53" width="34" height="5" rx="2.5" opacity=".35"/></g></svg>Ember</div>
     <div class="head-right">
+      <button class="paused warn hide" data-issue><span class="dot"></span><span class="pt"></span></button>
       <div class="paused hide" data-paused role="status"><span class="dot"></span><span class="pt"></span></div>
       <div class="adjusted hide" data-adjusted><span>Adjusted by hand</span><button data-reset>Back to profile</button></div>
       <button class="autosw hide" data-autosw aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg><span class="al">Auto</span></button>
@@ -278,7 +282,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 
   <div class="only-popup pc"><div class="row"><span class="name">Brightness</span><span class="val num" data-bval>100%</span></div><div class="slider" data-bslider></div></div>
   <div class="only-popup pc"><div class="row"><span class="name">Temperature</span><span class="val num" data-kval>6500 K</span></div><div class="slider" data-kslider></div></div>
-  <div class="pfoot only-popup"><button class="open-btn" id="open">Open</button><div class="paused hide" data-paused role="status"><span class="dot"></span><span class="pt"></span></div><div class="paused auto hide" data-auto role="status"><span class="dot"></span><span class="pt">Auto switched</span></div><div class="adjusted hide" data-adjusted><button data-reset>Back to profile</button></div><button class="paused upd hide" data-upd><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6"/></svg><span class="pt">Update</span></button><button id="quit">Quit</button></div>
+  <div class="pfoot only-popup"><button class="open-btn" id="open">Open</button><div class="paused hide" data-paused role="status"><span class="dot"></span><span class="pt"></span></div><div class="paused auto hide" data-auto role="status"><span class="dot"></span><span class="pt">Auto switched</span></div><div class="adjusted hide" data-adjusted><button data-reset>Back to profile</button></div><button class="paused warn hide" data-issue><span class="dot"></span><span class="pt"></span></button><button class="paused upd hide" data-upd><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6"/></svg><span class="pt">Update</span></button><button id="quit">Quit</button></div>
 
   <section class="card schedule only-main" id="schedule">
     <div class="sched-head">
@@ -437,7 +441,9 @@ function applyState() {
   const shownP = S.settings.profiles.find(p => p.id === (rt.auto && !ex ? rt.effective : S.settings.active));
   if (VIEW === "popup" && shownP) $("#pCur").textContent = shownP.name;   // the tray names the profile that is applied
   $$(".tile[data-id]").forEach(t => { const on = rt.auto && !ex && t.dataset.id === rt.effective, tag = $(".auto-tag", t); if (on && !tag) t.insertAdjacentHTML("beforeend", '<span class="auto-tag" title="Switched to by a program">Auto</span>'); else if (!on && tag) tag.remove(); });
-  renderUpdate(auto || (adj && !ex) || !!ex);
+  const trayBusy = auto || (adj && !ex) || !!ex, issue = issueText(rt.issues || []);
+  $$("[data-issue]").forEach(e => { const show = issue && !(trayBusy && e.closest(".pfoot")); e.classList.toggle("hide", !show); if (show) { $(".pt", e).textContent = issue.label; e.title = issue.text; } });
+  renderUpdate(trayBusy || !!issue);
   renderAppsCount(); $$(".drow[data-exe]").forEach(r => r.classList.toggle("on", dlgOn(r.dataset.exe)));
   $$("[data-paused]").forEach(e => { e.classList.toggle("hide", !ex); if (ex) { $(".pt", e).textContent = e.closest(".pfoot") ? "Paused" : "Paused for " + pretty(ex); e.title = "Ember is off while " + ex + " runs"; } });
   $$("[data-power]").forEach(e => { e.setAttribute("aria-checked", on); $(".lbl", e).textContent = on ? "On" : "Off"; });
@@ -833,6 +839,15 @@ function onKey(key, e) {
 
 /* ---------- program lists: Apps (per profile) and Exclude (global) ---------- */
 let dlg = null, dlgTimer = 0, running = [];
+/* Why a monitor can't show the current setting, as a short label and a full sentence. */
+function issueText(issues) {
+  if (!issues.length) return null;
+  const names = kind => issues.filter(i => i.kind === kind).map(i => i.name || "the built-in display").join(" and ");
+  const hdr = names("hdr"), refused = names("refused"), text = [];
+  if (hdr) text.push("HDR is on for " + hdr + ", so Ember may have no effect there. Turn HDR off in Windows display settings to use it.");
+  if (refused) text.push("The graphics driver refused this setting for " + refused + ". Try a higher brightness or a cooler temperature.");
+  return { label: hdr ? "HDR is on" : "Driver limit", text: text.join(" ") };
+}
 const pretty = exe => exe.replace(/\.exe$/, "").replace(/^./, c => c.toUpperCase());
 /* The Apps dialog stays on the profile it was opened for, even when an auto switch shows another one meanwhile. */
 const dlgProfile = () => S.settings.profiles.find(p => p.id === dlg.id) || profile();
@@ -1000,9 +1015,10 @@ function promptUpdate(a) {
 $("#clk12")?.addEventListener("click", () => { S.settings.clock12 = !S.settings.clock12; queueSettings(); applyState(); renderTiles(); renderCharts(); });
 $("#chkupd")?.addEventListener("click", () => { S.settings.checkUpdates = S.settings.checkUpdates === false; queueSettings(); applyState(); });
 $("#updBtn")?.addEventListener("click", () => send({ t: updInfo() ? "installUpdate" : "checkUpdate" }));
+$$("[data-issue]").forEach(e => e.addEventListener("click", () => VIEW === "main" ? toast(e.title, true) : send({ t: "open" })));   // the tray menu is too small for the text
 $$("[data-upd]").forEach(e => e.addEventListener("click", () => send({ t: "installUpdate" })));
 
-let toastT; function toast(t, info) { const el = $("#toast"); el.textContent = t; el.classList.toggle("info", !!info); el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), info ? 5200 : 3600); }
+let toastT; function toast(t, info) { const el = $("#toast"); el.textContent = t; el.classList.toggle("info", !!info); el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), info ? Math.max(5200, t.length * 55) : 3600); }
 
 /* ---------- wiring ---------- */
 $$("[data-autosw]").forEach(e => e.addEventListener("click", () => { S.settings.autoSwitch = S.settings.autoSwitch === false; queueSettings(); applyState(); }));
