@@ -92,6 +92,10 @@ struct App {
     shown: (f64, f64),
     applied: (f64, f64),
     screens: gamma::Screens,
+    /// The profile on screen at the last tick and its time constant.
+    last_profile: (String, f64),
+    /// Time constant of a profile switch still fading; 0 when none is.
+    switch_tau: f64,
     last_apply: Instant,
     last_tick: Instant,
     last_wall: std::time::SystemTime,
@@ -225,7 +229,14 @@ impl App {
             self.shown = (tb, tk);
             self.last_apply = now - REAPPLY;
         }
-        let tau = self.profile().speed.tau();
+        let p = self.profile();
+        let (id, own) = (p.id.clone(), p.speed.tau());
+        // A switch fades at the slower of the two speeds, or it would fade one way and jump back.
+        if id != self.last_profile.0 && !self.last_profile.0.is_empty() {
+            self.switch_tau = own.max(self.last_profile.1);
+        }
+        self.last_profile = (id, own);
+        let tau = own.max(self.switch_tau);
         let a = if tau == 0.0 { 1.0 } else { 1.0 - (-dt / tau).exp() };
         self.shown.0 += (tb - self.shown.0) * a;
         self.shown.1 += (tk - self.shown.1) * a;
@@ -236,6 +247,9 @@ impl App {
             self.shown.1 = tk;
         }
         self.animating = self.shown != (tb, tk);
+        if !self.animating {
+            self.switch_tau = 0.0;
+        }
         let moved = (self.shown.0 - self.applied.0).abs() >= 0.02 || (self.shown.1 - self.applied.1).abs() >= 0.5;
         // Re-applying now and then recovers from drivers, games and other tools resetting the ramp.
         if moved || now - self.last_apply >= REAPPLY {
@@ -801,6 +815,8 @@ fn main() {
         shown: (B_MAX, K_MAX),
         applied: (-1.0, -1.0),
         screens: Default::default(),
+        last_profile: Default::default(),
+        switch_tau: 0.0,
         last_apply: now,
         last_tick: now,
         last_wall: std::time::SystemTime::now(),

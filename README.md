@@ -18,7 +18,7 @@ Ember is a Windows tray app for people who want their screens to fade at fixed t
 - Profiles as tiles. "New from this one" copies the current profile, and hovering a tile shows a delete button.
 - Two graphs per profile. Drag the dots to change when a fade starts and ends and how far it goes, or drag a flat part of the curve up and down. Click a value above a graph to type it instead, and click a profile's name to rename it. The first profile is the default: it can't be renamed or deleted.
 - Link brightness and temperature so both fade at the same times, or unlink them and set each on its own.
-- Three fade speeds for changes you make: Gentle, Standard and Instant.
+- Three fade speeds for changes you make: Gentle, Standard and Instant. A switch between profiles fades at the slower of their two speeds, in both directions.
 - Undo and redo (Ctrl+Z, Ctrl+Y). Hold the undo button to go back to where you started.
 - Suggest fills in two-hour fades around your local sunset and sunrise, down to 60% and 3000 K. It uses Windows location services if they are allowed, otherwise it estimates from your time zone.
 - Per-program profiles: give a profile a list of programs and choose for each one whether it counts while it is in focus or for as long as it runs. When programs of several profiles count, the one in front decides. When none does any more, Ember goes back to the profile you last picked. A profile you pick yourself wins until the programs ask for a different one. The Apps button shows how many of them count right now (1/2), and the tray menu says Auto switched while one of them has taken over; that profile's tile is selected and tagged Auto. The Auto button next to the on/off switch turns this off for a while (Manual) without emptying the lists.

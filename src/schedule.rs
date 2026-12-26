@@ -72,8 +72,8 @@ impl Speed {
     /// Time constant of the exponential approach, in seconds; 0 jumps straight to the target.
     pub fn tau(self) -> f64 {
         match self {
-            Speed::Slow => 1.2,
-            Speed::Normal => 0.25,
+            Speed::Slow => 2.4,
+            Speed::Normal => 1.2,
             Speed::Instant => 0.0,
         }
     }
