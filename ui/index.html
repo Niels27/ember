@@ -1042,7 +1042,7 @@ window.__push = st => {
   applyState();
 };
 document.fonts?.ready?.then(() => V && renderCharts());
-send({ t: "ready" });
+send({ t: "ready", popup: window.VIEW === "popup" });
 
 /* ---------- stand-in engine for previewing this page in a normal browser ---------- */
 function mock(m) {

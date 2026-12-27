@@ -22,6 +22,7 @@ unsafe extern "system" {
     fn GetLocalTime(t: *mut SystemTime);
     fn CreateMutexW(attr: *const c_void, owner: i32, name: *const u16) -> *mut c_void;
     fn GetLastError() -> u32;
+    fn GetTickCount() -> u32;
 }
 #[link(name = "advapi32")]
 unsafe extern "system" {
@@ -142,6 +143,7 @@ unsafe extern "system" {
 #[link(name = "user32")]
 unsafe extern "system" {
     fn GetForegroundWindow() -> isize;
+    fn GetLastInputInfo(info: *mut [u32; 2]) -> i32;
     fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
     fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
     fn EnumWindows(cb: unsafe extern "system" fn(isize, isize) -> i32, param: isize) -> i32;
@@ -191,6 +193,12 @@ pub fn run_as_admin(exe: &std::path::Path, args: &str) -> bool {
 /// The window in front, 0 while Windows is switching.
 pub fn foreground_window() -> isize {
     unsafe { GetForegroundWindow() }
+}
+
+/// Milliseconds since the last keyboard or mouse input.
+pub fn idle_ms() -> u32 {
+    let mut info = [8u32, 0]; // LASTINPUTINFO: its size, then the tick count of the last input
+    unsafe { if GetLastInputInfo(&mut info) == 0 { 0 } else { GetTickCount().wrapping_sub(info[1]) } }
 }
 
 /// Puts `hwnd` right behind `front`. Leaving the always-on-top layer alone would still keep it over normal windows.

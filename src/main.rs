@@ -20,20 +20,30 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWi
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Icon as WinIcon, Window, WindowBuilder, WindowId};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use wry::{WebContext, WebView, WebViewBuilder};
+use wry::{MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
 
 const UI: &str = include_str!("../ui/index.html");
-const INK_BGR: u32 = 0x0019_1013; // #131019 as a COLORREF
+const INK: (u8, u8, u8, u8) = (19, 16, 25, 255); // #131019
+const INK_BGR: u32 = 0x0019_1013; // the same as a COLORREF
 const BRIGHTNESS_STEP: f64 = 5.0;
 const KELVIN_STEP: f64 = 200.0;
 /// The UI is designed at 100% and shown at this scale, so windows are sized as design size * ZOOM.
 const ZOOM: f64 = 0.77;
 const POPUP_GRACE: Duration = Duration::from_millis(500);
 const PUSH_GAP: Duration = Duration::from_millis(30);
-/// How often the ramp is written even when nothing changed: Windows, drivers and games reset it, most of all when
-/// monitors wake up, so this is the longest the screen stays wrong.
+/// How often the ramp is checked, and rewritten if Windows, a driver or a game reset it.
 const REAPPLY: Duration = Duration::from_secs(1);
-/// The loop runs at least every 250 ms; a longer gap in wall-clock time means the PC slept.
+/// How often it is written regardless, for drivers that report a ramp the screen no longer has.
+const REWRITE: Duration = Duration::from_secs(10);
+/// Monitors lose the ramp most of all when they wake up. That takes input after a while without any, so for this long
+/// after such a return, and after startup and sleep, every check writes.
+const SETTLE: Duration = Duration::from_secs(15);
+const AWAY_MS: u32 = 60_000;
+/// How often the running programs are listed; a change of the window in front does it right away.
+const SCAN: Duration = Duration::from_secs(5);
+/// How long the hidden tray popup keeps its WebView, which takes about 100 MB, for a quick reopen.
+const POPUP_KEEP: Duration = Duration::from_secs(20);
+/// The loop runs at least every 500 ms; a longer gap in wall-clock time means the PC slept.
 const SLEPT: Duration = Duration::from_secs(3);
 /// The first automatic update check waits this long after startup, then the timer looks again every hour.
 const UPDATE_FIRST: Duration = Duration::from_secs(30);
@@ -59,7 +69,8 @@ enum Ev {
 #[derive(Deserialize)]
 #[serde(tag = "t", rename_all = "camelCase")]
 enum Msg {
-    Ready,
+    /// The page has loaded; `popup` when it is the tray popup's.
+    Ready { popup: bool },
     Settings { v: Settings },
     Nudge { b: Option<f64>, k: Option<f64> },
     ResetOffset,
@@ -97,6 +108,10 @@ struct App {
     /// Time constant of a profile switch still fading; 0 when none is.
     switch_tau: f64,
     last_apply: Instant,
+    last_write: Instant,
+    /// When the user or the PC last came back, see SETTLE.
+    returned: Instant,
+    last_idle: u32,
     last_tick: Instant,
     last_wall: std::time::SystemTime,
     last_minute: f64,
@@ -112,6 +127,7 @@ struct App {
     held: Option<String>,
     /// The program last seen in front.
     front: Option<String>,
+    front_window: isize,
     /// The excluded program that is running, if any; the screen stays neutral meanwhile.
     excluded: Option<String>,
     /// Programs on any Apps or exclude list that are running now, for the counters in the UI.
@@ -119,6 +135,8 @@ struct App {
     last_scan: Instant,
     /// When the tray popup last opened; the click that opens it can steal focus right back.
     popup_shown: Instant,
+    /// When the popup was last visible or preloaded.
+    popup_used: Instant,
     autostart: bool,
     notice: Option<String>,
     /// The notice is news, not an error, and shows in the calm style.
@@ -135,7 +153,13 @@ struct App {
     main: Option<(WebView, Window)>,
     /// The main window was opened over everything else; true once it has been in front.
     main_top: Option<bool>,
-    popup: (WebView, Window),
+    /// The main window is minimized and its WebView was told to use less memory.
+    main_low: bool,
+    /// The WebView exists only while the popup is in use.
+    popup: (Option<WebView>, Window),
+    popup_ready: bool,
+    /// Arguments of a `show_popup` that waits for the page to load; showing it earlier flashes an empty window.
+    popup_waiting: Option<((f64, f64), (f64, f64), bool)>,
     tray: TrayIcon,
     elevated: bool,
     hk: GlobalHotKeyManager,
@@ -144,23 +168,24 @@ struct App {
     hk_errors: Vec<String>,
 }
 
-fn webview(win: &Window, view: View, proxy: &EventLoopProxy<Ev>, ctx: &mut WebContext) -> WebView {
+fn webview(win: &Window, view: View, proxy: &EventLoopProxy<Ev>, ctx: &mut WebContext) -> Option<WebView> {
     let p = proxy.clone();
     let init = if view == View::Popup { "window.VIEW='popup'" } else { "window.VIEW='main'" };
     let wv = WebViewBuilder::new_with_web_context(ctx)
         .with_html(UI)
         .with_initialization_script(init)
-        .with_background_color((19, 16, 25, 255))
+        .with_background_color(INK)
         .with_devtools(cfg!(debug_assertions))
         .with_ipc_handler(move |req| {
             let _ = p.send_event(Ev::Ipc(req.body().clone()));
         })
         .build(win)
-        .expect("the WebView2 runtime is required (it ships with Windows 11)");
+        .inspect_err(|e| eprintln!("ember: could not start WebView2 (it ships with Windows 11): {e}"))
+        .ok()?;
     if let Err(e) = wv.zoom(ZOOM) {
         eprintln!("ember: could not scale the UI: {e}");
     }
-    wv
+    Some(wv)
 }
 
 impl App {
@@ -228,7 +253,15 @@ impl App {
         if woke {
             self.shown = (tb, tk);
             self.last_apply = now - REAPPLY;
+            self.returned = now;
         }
+        let idle = sys::idle_ms();
+        if idle < self.last_idle && self.last_idle >= AWAY_MS {
+            self.last_apply = now - REAPPLY;
+            self.returned = now;
+        }
+        self.last_idle = idle;
+        let ui_visible = self.ui_visible();
         let p = self.profile();
         let (id, own) = (p.id.clone(), p.speed.tau());
         // A switch fades at the slower of the two speeds, or it would fade one way and jump back.
@@ -251,9 +284,12 @@ impl App {
             self.switch_tau = 0.0;
         }
         let moved = (self.shown.0 - self.applied.0).abs() >= 0.02 || (self.shown.1 - self.applied.1).abs() >= 0.5;
-        // Re-applying now and then recovers from drivers, games and other tools resetting the ramp.
         if moved || now - self.last_apply >= REAPPLY {
-            self.screens.apply(self.shown.0 / 100.0, self.shown.1);
+            let force = moved || now - self.returned < SETTLE || now - self.last_write >= REWRITE;
+            self.screens.apply(self.shown.0 / 100.0, self.shown.1, force, ui_visible);
+            if force {
+                self.last_write = now;
+            }
             self.applied = self.shown;
             self.last_apply = now;
         }
@@ -262,8 +298,14 @@ impl App {
         if self.popup.1.is_visible() && self.popup_shown.elapsed() > POPUP_GRACE && !self.popup.1.is_focused() {
             self.popup.1.set_visible(false);
         }
-        if now - self.last_scan >= Duration::from_secs(1) {
+        self.free_webviews(now);
+        let front = sys::foreground_window();
+        let front_changed = front != 0 && front != self.front_window;
+        if front_changed || now - self.last_scan >= SCAN {
             self.last_scan = now;
+            if front != 0 {
+                self.front_window = front;
+            }
             if self.scan() {
                 self.settings_dirty = true;
                 self.push_pending = true;
@@ -273,7 +315,7 @@ impl App {
         if self.push_pending && since_push >= PUSH_GAP {
             let with_settings = std::mem::take(&mut self.settings_dirty);
             self.push(with_settings);
-        } else if since_push >= Duration::from_secs(1) {
+        } else if ui_visible && since_push >= Duration::from_secs(1) {
             self.push(true);
         }
         if self.save_at.is_some_and(|t| now >= t || self.quit) {
@@ -282,6 +324,35 @@ impl App {
                 eprintln!("ember: could not save settings: {e}");
                 self.notice = Some(format!("Couldn't save your settings: {e}"));
             }
+        }
+    }
+
+    fn ui_visible(&self) -> bool {
+        self.popup.1.is_visible() || self.main.as_ref().is_some_and(|(_, w)| !w.is_minimized())
+    }
+
+    /// Unloads the popup's WebView some time after it was hidden and shrinks that of a minimized main window.
+    fn free_webviews(&mut self, now: Instant) {
+        if self.popup.1.is_visible() {
+            self.popup_used = now;
+        } else if self.popup.0.is_some() && now - self.popup_used >= POPUP_KEEP {
+            self.popup.0 = None;
+            self.popup_waiting = None;
+        }
+        let low = self.main.as_ref().is_some_and(|(_, w)| w.is_minimized());
+        if low != self.main_low {
+            self.main_low = low;
+            if let Some((wv, _)) = &self.main {
+                let _ = wv.set_memory_usage_level(if low { MemoryUsageLevel::Low } else { MemoryUsageLevel::Normal });
+            }
+        }
+    }
+
+    fn load_popup(&mut self) {
+        self.popup_used = Instant::now();
+        if self.popup.0.is_none() {
+            self.popup_ready = false;
+            self.popup.0 = webview(&self.popup.1, View::Popup, &self.proxy, &mut self.ctx);
         }
     }
 
@@ -302,6 +373,9 @@ impl App {
     fn push(&mut self, with_settings: bool) {
         self.last_push = Instant::now();
         self.push_pending = false;
+        if self.main.is_none() && self.popup.0.is_none() {
+            return; // a new WebView asks for everything when it is ready
+        }
         let (b, k) = self.target();
         let (sb, sk) = self.scheduled();
         // At neutral there is nothing a display could fail to show.
@@ -327,7 +401,9 @@ impl App {
             let _ = wv.evaluate_script(&js);
         }
         // Also while hidden, so the popup opens already filled in.
-        let _ = self.popup.0.evaluate_script(&js);
+        if let Some(wv) = &self.popup.0 {
+            let _ = wv.evaluate_script(&js);
+        }
     }
 
     /// Something changed that the UI may not know about yet.
@@ -449,7 +525,14 @@ impl App {
 
     fn handle(&mut self, msg: Msg, target: &EventLoopWindowTarget<Ev>) {
         match msg {
-            Msg::Ready => {}
+            Msg::Ready { popup } => {
+                if popup {
+                    self.popup_ready = true;
+                    if let Some((pos, size, on_top)) = self.popup_waiting.take() {
+                        self.show_popup(pos, size, on_top);
+                    }
+                }
+            }
             Msg::Settings { v } => {
                 let before = std::mem::replace(&mut self.s, v);
                 self.s.sanitize();
@@ -550,17 +633,22 @@ impl App {
         }
         let win = WindowBuilder::new()
             .with_title("Ember")
+            .with_background_color(INK)
             .with_inner_size(LogicalSize::new(1176.0 * ZOOM, 905.0 * ZOOM))
             .with_min_inner_size(LogicalSize::new(780.0 * ZOOM, 560.0 * ZOOM))
             .with_window_icon(WinIcon::from_rgba(icon_rgba(64), 64, 64).ok())
             .build(target)
             .expect("could not create the window");
         sys::style_window(win.hwnd() as isize, INK_BGR, false);
-        let wv = webview(&win, View::Main, &self.proxy, &mut self.ctx);
-        self.main = Some((wv, win));
+        self.main = webview(&win, View::Main, &self.proxy, &mut self.ctx).map(|wv| (wv, win));
     }
 
     fn show_popup(&mut self, pos: (f64, f64), size: (f64, f64), on_top: bool) {
+        self.load_popup();
+        if !self.popup_ready {
+            self.popup_waiting = Some((pos, size, on_top));
+            return;
+        }
         let win = &self.popup.1;
         win.set_always_on_top(on_top);
         let (w, h) = {
@@ -716,6 +804,8 @@ impl App {
                 MouseButton::Left => self.open_main(target),
                 _ => {}
             },
+            // Starting the WebView takes a moment, so it starts when the pointer reaches the icon.
+            Ev::Tray(TrayIconEvent::Enter { .. }) => self.load_popup(),
             Ev::Tray(_) => {}
         }
     }
@@ -786,10 +876,11 @@ fn main() {
         (_, true) => "webview-admin",
         _ => "webview",
     });
-    let mut ctx = WebContext::new(Some(data_dir));
+    let ctx = WebContext::new(Some(data_dir));
 
     let popup_win = WindowBuilder::new()
         .with_title("Ember quick settings")
+        .with_background_color(INK)
         .with_decorations(false)
         .with_undecorated_shadow(true)
         .with_always_on_top(true)
@@ -800,7 +891,6 @@ fn main() {
         .build(&event_loop)
         .expect("could not create the tray popup");
     sys::style_window(popup_win.hwnd() as isize, INK_BGR, true);
-    let popup_wv = webview(&popup_win, View::Popup, &proxy, &mut ctx);
 
     let tray_icon = tray_icon::Icon::from_rgba(icon_rgba(32), 32, 32).expect("tray icon");
     let tray = TrayIconBuilder::new().with_icon(tray_icon).with_tooltip("Ember").build().expect("could not create the tray icon");
@@ -818,6 +908,9 @@ fn main() {
         last_profile: Default::default(),
         switch_tau: 0.0,
         last_apply: now,
+        last_write: now,
+        returned: now,
+        last_idle: 0,
         last_tick: now,
         last_wall: std::time::SystemTime::now(),
         last_minute: sys::local_minutes(),
@@ -829,10 +922,12 @@ fn main() {
         fg: None,
         held: None,
         front: None,
+        front_window: 0,
         excluded: None,
         apps_running: Vec::new(),
         last_scan: now,
         popup_shown: now,
+        popup_used: now,
         autostart: sys::autostart_enabled(),
         notice: None,
         notice_info: false,
@@ -845,7 +940,10 @@ fn main() {
         ctx,
         main: None,
         main_top: None,
-        popup: (popup_wv, popup_win),
+        main_low: false,
+        popup: (None, popup_win),
+        popup_ready: false,
+        popup_waiting: None,
         tray,
         elevated,
         hk: GlobalHotKeyManager::new().expect("could not start the hotkey manager"),
@@ -876,7 +974,13 @@ fn main() {
             gamma::reset();
             ControlFlow::Exit
         } else {
-            let wait = if app.animating || app.push_pending { 16 } else { 250 };
+            let wait = if app.animating || app.push_pending {
+                16
+            } else if app.ui_visible() {
+                250
+            } else {
+                500
+            };
             ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(wait))
         };
     });

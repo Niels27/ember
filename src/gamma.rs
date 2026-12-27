@@ -7,8 +7,9 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-/// How often color profiles, HDR and refused settings are looked at.
+/// How often color profiles, HDR and refused settings are looked at while the UI shows them, and otherwise.
 const CHECK: Duration = Duration::from_secs(3);
+const CHECK_HIDDEN: Duration = Duration::from_secs(30);
 /// Checks in a row that must fail before a setting counts as refused; locking or waking the PC fails for a moment too.
 const REFUSED_AFTER: u32 = 2;
 /// Drivers round the ramp, so a readback this close (about 2%) counts as accepted.
@@ -125,9 +126,10 @@ pub struct Screens {
 }
 
 impl Screens {
-    /// Applies the values to all attached displays, on top of each monitor's own calibration.
-    pub fn apply(&mut self, brightness: f64, kelvin: f64) {
-        let check = self.checked.is_none_or(|t| t.elapsed() >= CHECK);
+    /// Applies the values to all attached displays, on top of each monitor's own calibration. Without `force` a display
+    /// that already has them is left alone, because reading a ramp costs a fraction of writing one.
+    pub fn apply(&mut self, brightness: f64, kelvin: f64, force: bool, ui_visible: bool) {
+        let check = self.checked.is_none_or(|t| t.elapsed() >= if ui_visible { CHECK } else { CHECK_HIDDEN });
         let mut monitors = HashMap::new();
         if check {
             self.checked = Some(Instant::now());
@@ -141,6 +143,10 @@ impl Screens {
                 screen.load_calibration(dc);
             }
             let ramp = ramp(brightness, kelvin, screen.calibration.as_ref());
+            if !force && !check && !new && read(dc).is_some_and(|now| close(&now, &ramp)) {
+                attached.push(device);
+                return;
+            }
             let accepted = unsafe { SetDeviceGammaRamp(dc, ramp.as_ptr() as *const c_void) } != 0;
             if check {
                 if let Some(m) = monitors.remove(&device) {
@@ -163,11 +169,13 @@ impl Screens {
 
 /// Whether the display really has this ramp: Windows reports success for some ramps it ignores.
 fn took(dc: *mut c_void, ramp: &Ramp) -> bool {
+    // If it can't be read, go by the reported success.
+    read(dc).is_none_or(|now| close(&now, ramp))
+}
+
+fn read(dc: *mut c_void) -> Option<Ramp> {
     let mut now: Ramp = [[0; 256]; 3];
-    if unsafe { GetDeviceGammaRamp(dc, now.as_mut_ptr() as *mut c_void) } == 0 {
-        return true; // it can't be read, so go by the reported success
-    }
-    close(&now, ramp)
+    (unsafe { GetDeviceGammaRamp(dc, now.as_mut_ptr() as *mut c_void) } != 0).then_some(now)
 }
 
 fn close(a: &Ramp, b: &Ramp) -> bool {
@@ -200,7 +208,7 @@ fn for_each_display(mut f: impl FnMut(String, *mut c_void)) {
 
 /// Applies the values once, without remembering anything about the displays.
 pub fn apply(brightness: f64, kelvin: f64) {
-    Screens::default().apply(brightness, kelvin);
+    Screens::default().apply(brightness, kelvin, true, false);
 }
 
 /// Back to neutral, which for a calibrated monitor is its calibration.
