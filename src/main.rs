@@ -6,6 +6,7 @@ mod hdr;
 mod icon;
 mod schedule;
 mod sys;
+mod toast;
 mod update;
 
 use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -14,6 +15,7 @@ use schedule::{Settings, B_MAX, B_MIN, K_MAX, K_MIN};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+use toast::{Bar, Toast};
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
@@ -161,6 +163,7 @@ struct App {
     /// Arguments of a `show_popup` that waits for the page to load; showing it earlier flashes an empty window.
     popup_waiting: Option<((f64, f64), (f64, f64), bool)>,
     tray: TrayIcon,
+    toaster: toast::Toaster,
     elevated: bool,
     hk: GlobalHotKeyManager,
     hk_keys: Vec<HotKey>,
@@ -521,6 +524,36 @@ impl App {
             _ => {}
         }
         self.changed();
+        if self.s.toasts {
+            if let Some(toast) = self.toast_for(action) {
+                self.toaster.show(toast);
+            }
+        }
+    }
+
+    /// What the pop-up says after a shortcut; nothing for the ones that open a window.
+    fn toast_for(&self, action: &str) -> Option<Toast> {
+        let toast = |label: &str, value: String, bar| Some(Toast { label: label.into(), value, bar });
+        let adjusts = matches!(action, "brUp" | "brDown" | "warmer" | "cooler" | "reset");
+        if adjusts && !self.s.enabled {
+            return toast("Ember", "Off".into(), Bar::None); // the screen stays neutral, so a level would be wrong
+        }
+        if adjusts && self.excluded.is_some() {
+            return toast("Ember", "Paused".into(), Bar::None);
+        }
+        let (b, k) = self.target();
+        let brightness = |label| toast(label, format!("{b:.0}%"), Bar::Brightness(b));
+        let temperature = |label| toast(label, format!("{:.0} K", (k / 10.0).round() * 10.0), Bar::Kelvin(k));
+        match action {
+            "brUp" => brightness("Brightness up"),
+            "brDown" => brightness("Brightness down"),
+            "warmer" => temperature("Warmer"),
+            "cooler" => temperature("Cooler"),
+            "reset" => toast("Back to profile", self.profile().name.clone(), Bar::None),
+            "next" | "prev" => toast("Profile", self.profile().name.clone(), Bar::None),
+            "toggle" => toast("Ember", if self.s.enabled { "On" } else { "Off" }.into(), Bar::None),
+            _ => None,
+        }
     }
 
     fn handle(&mut self, msg: Msg, target: &EventLoopWindowTarget<Ev>) {
@@ -542,6 +575,9 @@ impl App {
                 }
                 if !before.auto_switch && self.s.auto_switch {
                     self.held = None;
+                }
+                if !before.toasts && self.s.toasts {
+                    self.toaster.show(Toast { label: "Shortcut pop-ups".into(), value: "On".into(), bar: Bar::None });
                 }
                 if before.hotkeys != self.s.hotkeys {
                     self.register_hotkeys();
@@ -945,6 +981,7 @@ fn main() {
         popup_ready: false,
         popup_waiting: None,
         tray,
+        toaster: Default::default(),
         elevated,
         hk: GlobalHotKeyManager::new().expect("could not start the hotkey manager"),
         hk_keys: vec![],
