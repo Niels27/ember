@@ -175,12 +175,13 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .off #chartB, .off #chartK { opacity: .45; transition: opacity .3s; }
 
 .scrim { position: fixed; inset: 0; background: rgba(8,6,12,.55); opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 5; }
-.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 412px; max-width: 100%; scrollbar-width: thin; scrollbar-color: #3a3348 transparent; z-index: 6; background: #181420; border-left: 1px solid var(--line); padding: 14px 22px 12px; overflow-y: auto; transform: translateX(104%); transition: transform .5s cubic-bezier(.2, .9, .25, 1); box-shadow: -30px 0 60px rgba(0,0,0,.4); }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 412px; max-width: 100%; scrollbar-width: thin; scrollbar-color: #3a3348 transparent; z-index: 6; background: #181420; border-left: 1px solid var(--line); padding: 14px 22px 6px; overflow-y: auto; transform: translateX(104%); transition: transform .5s cubic-bezier(.2, .9, .25, 1); box-shadow: -30px 0 60px rgba(0,0,0,.4); }
 .open .scrim { opacity: 1; pointer-events: auto; } .open .drawer { transform: none; }
 .drawer h2 { font-size: 23px; font-weight: 600; } .drawer .switch { --w: 79px; --h: 32px; --k: 24px; } .drawer .switch .lbl { font-size: 15px; } .drawer .key { width: auto; min-width: 168px; padding: 3px 8px; font-size: 15px; } .drawer .chip { height: 30px; padding: 0 12px; font-size: 16px; } .drawer .chip.round { width: 30px; padding: 0; }
 .drawer .dh { margin-bottom: 6px; } .drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 12px 0 3px; }
 .dh { display: flex; justify-content: space-between; align-items: center; }
 .krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.drawer > .krow:last-child { border-bottom: 0; padding-bottom: 0; }
 .krow .lab { font-size: 16.5px; } .krow .ontop { margin-left: auto; flex: none; } .krow .err { color: var(--bad); font-size: 16px; }
 .key { width: 186px; flex: none; white-space: nowrap; padding: 4px 6px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); font-size: 16px; text-align: center; transition: border-color .2s, background .2s; }
 .key:hover { border-color: rgba(255,255,255,.25); }
