@@ -171,7 +171,7 @@ impl Default for Settings {
             clock12: false,
             on_top_main: false,
             on_top_tray: false,
-            toasts: false,
+            toasts: true,
             exclude: vec![],
             hotkeys: default_hotkeys(),
             profiles: vec![profile("default", "Default", (100.0, 65.0), (6500.0, 3400.0), (1200.0, 90.0), (390.0, 90.0))],
@@ -238,6 +238,11 @@ impl Settings {
 
 fn path() -> PathBuf {
     PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Ember").join(if cfg!(debug_assertions) { "settings-dev.json" } else { "settings.json" })
+}
+
+/// Whether Ember has never saved settings for this user.
+pub fn first_run() -> bool {
+    !path().exists()
 }
 
 pub fn load() -> Settings {

@@ -27,6 +27,7 @@ use wry::{MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewExtWindo
 const UI: &str = include_str!("../ui/index.html");
 const INK: (u8, u8, u8, u8) = (19, 16, 25, 255); // #131019
 const INK_BGR: u32 = 0x0019_1013; // the same as a COLORREF
+const AUTOSTART_DEFAULT: bool = true;
 const BRIGHTNESS_STEP: f64 = 5.0;
 const KELVIN_STEP: f64 = 200.0;
 /// The UI is designed at 100% and shown at this scale, so windows are sized as design size * ZOOM.
@@ -189,6 +190,13 @@ fn webview(win: &Window, view: View, proxy: &EventLoopProxy<Ev>, ctx: &mut WebCo
         eprintln!("ember: could not scale the UI: {e}");
     }
     Some(wv)
+}
+
+/// The default options for the reset button; profiles and program lists are the user's own and stay out of it.
+fn default_options() -> serde_json::Value {
+    let d = Settings::default();
+    serde_json::json!({ "toasts": d.toasts, "quitOnClose": d.quit_on_close, "clock12": d.clock12, "checkUpdates": d.check_updates,
+        "onTopMain": d.on_top_main, "onTopTray": d.on_top_tray, "hotkeys": d.hotkeys })
 }
 
 impl App {
@@ -389,6 +397,7 @@ impl App {
                     "minute": sys::local_minutes(), "preview": self.preview, "effective": self.profile().id, "excluded": self.excluded,
                     "auto": self.auto_id().is_some_and(|id| *id != self.s.active), "running": self.apps_running, "front": self.front, "issues": issues },
             "autostart": self.autostart,
+            "defaults": { "autostart": AUTOSTART_DEFAULT, "settings": default_options() },
             "admin": self.elevated,
             "update": {
                 "current": update::current(),
@@ -886,7 +895,19 @@ fn main() {
         eprintln!("ember crashed: {info}");
     }));
 
+    let first_run = schedule::first_run();
     let early = schedule::load();
+    // Start with Windows is on by default. Saving marks the first run as done, so turning it off later sticks.
+    if first_run && !dev {
+        match schedule::save(&early) {
+            Ok(()) => {
+                if let Err(e) = sys::set_autostart(AUTOSTART_DEFAULT) {
+                    eprintln!("ember: {e}");
+                }
+            }
+            Err(e) => eprintln!("ember: could not save settings: {e}"),
+        }
+    }
     if early.enabled {
         let p = early.active_profile();
         let m = sys::local_minutes();

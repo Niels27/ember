@@ -178,7 +178,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 412px; max-width: 100%; scrollbar-width: thin; scrollbar-color: #3a3348 transparent; z-index: 6; background: #181420; border-left: 1px solid var(--line); padding: 14px 22px 6px; overflow-y: auto; transform: translateX(104%); transition: transform .5s cubic-bezier(.2, .9, .25, 1); box-shadow: -30px 0 60px rgba(0,0,0,.4); }
 .open .scrim { opacity: 1; pointer-events: auto; } .open .drawer { transform: none; }
 .drawer h2 { font-size: 23px; font-weight: 600; } .drawer .switch { --w: 79px; --h: 32px; --k: 24px; } .drawer .switch .lbl { font-size: 15px; } .drawer .key { width: auto; min-width: 168px; padding: 3px 8px; font-size: 15px; } .drawer .chip { height: 30px; padding: 0 12px; font-size: 16px; } .drawer .chip.round { width: 30px; padding: 0; }
-.drawer .dh { margin-bottom: 6px; } .drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 12px 0 3px; }
+.drawer .dh { margin-bottom: 6px; } #closeDrawer { margin-left: auto; } #defaults { margin-left: 10px; } #defaults[hidden] { display: none; } #defaults.arm { width: auto; padding: 0 12px; color: var(--amber); } .drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 12px 0 3px; }
 .dh { display: flex; justify-content: space-between; align-items: center; }
 .krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .drawer > .krow:last-child { border-bottom: 0; padding-bottom: 0; }
@@ -301,7 +301,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 
   <div class="scrim only-main" id="scrim"></div>
   <aside class="drawer only-main" id="drawer" aria-label="Shortcuts and options">
-    <div class="dh"><h2>Shortcuts</h2><button class="icon-btn" id="closeDrawer" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="dh"><h2>Shortcuts</h2><button class="chip round" id="defaults" hidden></button><button class="icon-btn" id="closeDrawer" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="krow"><span class="lab">Shortcut pop-ups<br><span style="color:var(--faint);font-size:14px">Show what a shortcut did, bottom right</span></span><button class="switch" id="toasts" role="switch" aria-label="Shortcut pop-ups" aria-checked="false"><span class="knob"></span><span class="lbl">Off</span></button></div>
     <div id="keys" title="Click a shortcut, then press its new keys. Backspace clears it, Esc cancels."></div>
     <h3>System</h3>
@@ -970,6 +970,22 @@ function renderKeys() {
   renderExcl();
   const q = $("#quitclose"), qc = !!S.settings?.quitOnClose; if (q) { q.setAttribute("aria-checked", qc); $(".lbl", q).textContent = qc ? "On" : "Off"; }
 }
+/* Back to the default options. Shown only when something differs; a second click confirms, like deleting a profile. */
+const RESET = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+const optionsDiffer = () => { const d = S.defaults; return !!d && (S.autostart !== d.autostart || Object.entries(d.settings).some(([k, v]) => k === "hotkeys" ? Object.entries(v).some(([a, c]) => (S.settings.hotkeys[a] || "").toLowerCase() !== c.toLowerCase()) : S.settings[k] !== v)); };
+{
+  const b = $("#defaults"); let timer;
+  const disarm = () => { clearTimeout(timer); b.classList.remove("arm"); b.innerHTML = RESET; b.setAttribute("aria-label", "Reset shortcuts and options to their defaults"); };
+  b.title = "Reset the shortcuts and options in this panel to their defaults. Your profiles and excluded programs stay."; disarm();
+  b.addEventListener("click", () => {
+    if (!b.classList.contains("arm")) { b.classList.add("arm"); b.innerHTML = RESET + "Reset?"; b.setAttribute("aria-label", "Confirm the reset"); timer = setTimeout(disarm, 3000); return; }
+    disarm(); listening = null;
+    const d = S.defaults; Object.assign(S.settings, JSON.parse(JSON.stringify(d.settings))); queueSettings();
+    if (S.autostart !== d.autostart) { S.autostart = d.autostart; send({ t: "autostart", on: d.autostart }); }
+    renderKeys(); applyState(); renderTiles(); renderCharts();
+  });
+  b.addEventListener("mouseleave", disarm);
+}
 addEventListener("keydown", e => {
   if (!listening) { if (e.key === "Escape" && !dlg) { VIEW === "popup" ? send({ t: "hide" }) : closeDrawer(); } return; }
   e.preventDefault(); e.stopPropagation();
@@ -995,6 +1011,7 @@ function renderUpdate(trayBusy) {
   if (VIEW !== "main") return;
   document.body.classList.toggle("c12", clock12());
   const k = $("#clk12"); k.setAttribute("aria-checked", !!S.settings.clock12); $(".lbl", k).textContent = S.settings.clock12 ? "On" : "Off";
+  $("#defaults").hidden = !optionsDiffer();
   const n = $("#toasts"); n.setAttribute("aria-checked", !!S.settings.toasts); $(".lbl", n).textContent = S.settings.toasts ? "On" : "Off";
   const c = $("#chkupd"), on = S.settings.checkUpdates !== false; c.setAttribute("aria-checked", on); $(".lbl", c).textContent = on ? "On" : "Off";
   $("#updState").textContent = "Ember " + u.current;
@@ -1055,7 +1072,7 @@ function mock(m) {
     window.__mock = { s: { enabled: true, active: "default", hotkeys: hk, profiles: [{ id: "default", name: "Default", linked: true, speed: "normal", b: ch(100, 65, 1200, 90, 390, 90), k: ch(6500, 3400, 1200, 90, 390, 90) }] }, offB: 0, offK: 0, preview: null, auto: false };
     const push = () => { const M = window.__mock, p = M.s.profiles.find(x => x.id === M.s.active), now = new Date(), min = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60, at = M.preview ?? min;
       const sb = valAt(toV(p.b), rel(at)), sk = valAt(toV(p.k), rel(at));
-      window.__push({ settings: JSON.parse(JSON.stringify(M.s)), rt: { offB: M.offB, offK: M.offK, b: M.s.enabled ? clamp(sb + M.offB, 10, 100) : 100, k: M.s.enabled ? clamp(sk + M.offK, 1900, 6500) : 6500, sb, sk, minute: min, preview: M.preview }, autostart: M.auto, errors: [], notice: null }); };
+      window.__push({ settings: JSON.parse(JSON.stringify(M.s)), rt: { offB: M.offB, offK: M.offK, b: M.s.enabled ? clamp(sb + M.offB, 10, 100) : 100, k: M.s.enabled ? clamp(sk + M.offK, 1900, 6500) : 6500, sb, sk, minute: min, preview: M.preview }, autostart: M.auto, defaults: { autostart: true, settings: { toasts: true, quitOnClose: false, clock12: false, checkUpdates: true, onTopMain: false, onTopTray: false, hotkeys: { ...hk, toggle: "ctrl+alt+End" } } }, errors: [], notice: null }); };
     window.__mock.push = push; setInterval(push, 1000);
   }
   const M = window.__mock, sc = () => { const p = M.s.profiles.find(x => x.id === M.s.active), at = M.preview ?? (new Date().getHours() * 60 + new Date().getMinutes()); return [valAt(toV(p.b), rel(at)), valAt(toV(p.k), rel(at))]; };
