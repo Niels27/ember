@@ -99,9 +99,10 @@ enum Msg {
 struct App {
     s: Settings,
     /// Hand adjustments on top of the schedule. They last until the next fade starts, "back to profile" or a
-    /// profile picked by hand; auto switching leaves them alone.
+    /// profile picked by hand. When a program switches the profile they go along or are parked, see `adjust_all`.
     off_b: f64,
     off_k: f64,
+    parked: schedule::Parked,
     preview: Option<f64>,
     shown: (f64, f64),
     applied: (f64, f64),
@@ -196,7 +197,7 @@ fn webview(win: &Window, view: View, proxy: &EventLoopProxy<Ev>, ctx: &mut WebCo
 fn default_options() -> serde_json::Value {
     let d = Settings::default();
     serde_json::json!({ "toasts": d.toasts, "quitOnClose": d.quit_on_close, "clock12": d.clock12, "checkUpdates": d.check_updates,
-        "onTopMain": d.on_top_main, "onTopTray": d.on_top_tray, "hotkeys": d.hotkeys })
+        "onTopMain": d.on_top_main, "onTopTray": d.on_top_tray, "adjustAll": d.adjust_all, "hotkeys": d.hotkeys })
 }
 
 impl App {
@@ -229,7 +230,14 @@ impl App {
         self.front = front;
         self.excluded = excluded;
         self.apps_running = apps_running;
+        self.follow_profile();
         changed
+    }
+
+    /// Must run after anything that can change the profile on screen, before an adjustment is read or made.
+    fn follow_profile(&mut self) {
+        let id = self.profile().id.clone();
+        (self.off_b, self.off_k) = self.parked.follow(&id, self.s.adjust_all, (self.off_b, self.off_k));
     }
 
     fn scheduled(&self) -> (f64, f64) {
@@ -379,6 +387,7 @@ impl App {
         if k {
             self.off_k = 0.0;
         }
+        self.parked.expire(&self.s.profiles, prev, now, gap);
     }
 
     fn push(&mut self, with_settings: bool) {
@@ -472,6 +481,8 @@ impl App {
     fn pick(&mut self, id: String) {
         self.held = self.fg.clone().filter(|f| *f != id);
         self.s.active = id;
+        self.follow_profile();
+        self.parked.clear();
         self.off_b = 0.0;
         self.off_k = 0.0;
         self.settings_changed(false);
@@ -578,12 +589,14 @@ impl App {
             Msg::Settings { v } => {
                 let before = std::mem::replace(&mut self.s, v);
                 self.s.sanitize();
-                if before.active != self.s.active {
-                    self.off_b = 0.0;
-                    self.off_k = 0.0;
-                }
                 if !before.auto_switch && self.s.auto_switch {
                     self.held = None;
+                }
+                self.follow_profile();
+                if before.active != self.s.active {
+                    self.parked.clear();
+                    self.off_b = 0.0;
+                    self.off_k = 0.0;
                 }
                 if !before.toasts && self.s.toasts {
                     self.toaster.show(Toast { label: "Shortcut pop-ups".into(), value: "On".into(), bar: Bar::None });
@@ -958,6 +971,7 @@ fn main() {
         s: settings,
         off_b: 0.0,
         off_k: 0.0,
+        parked: Default::default(),
         preview: None,
         shown: (B_MAX, K_MAX),
         applied: (-1.0, -1.0),
@@ -1010,6 +1024,7 @@ fn main() {
         hk_errors: vec![],
     };
     app.register_hotkeys();
+    app.follow_profile();
     app.shown = app.target(); // start at the right level instead of fading in from neutral
     let start_hidden = args.iter().any(|a| a == "--tray");
     let mut first = true;

@@ -178,7 +178,8 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 412px; max-width: 100%; scrollbar-width: thin; scrollbar-color: #3a3348 transparent; z-index: 6; background: #181420; border-left: 1px solid var(--line); padding: 14px 22px 6px; overflow-y: auto; transform: translateX(104%); transition: transform .5s cubic-bezier(.2, .9, .25, 1); box-shadow: -30px 0 60px rgba(0,0,0,.4); }
 .open .scrim { opacity: 1; pointer-events: auto; } .open .drawer { transform: none; }
 .drawer h2 { font-size: 23px; font-weight: 600; } .drawer .switch { --w: 79px; --h: 32px; --k: 24px; } .drawer .switch .lbl { font-size: 15px; } .drawer .key { width: auto; min-width: 168px; padding: 3px 8px; font-size: 15px; } .drawer .chip { height: 30px; padding: 0 12px; font-size: 16px; } .drawer .chip.round { width: 30px; padding: 0; }
-.drawer .dh { margin-bottom: 6px; } #closeDrawer { margin-left: auto; } #defaults { margin-left: 10px; } #defaults[hidden] { display: none; } #defaults.arm { width: auto; padding: 0 12px; color: var(--amber); } .drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 12px 0 3px; }
+.drawer .dh { margin-bottom: 6px; } .drawer h3:has(.scope) { display: flex; align-items: center; justify-content: space-between; } .scope { height: 24px; margin: -2px 0; padding: 0 11px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel2); color: var(--dim); font-size: 14px; transition: background .2s, color .2s; } .scope:hover { color: var(--text); background: #2c2639; } .scope.own { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); background: color-mix(in srgb, var(--amber) 12%, var(--panel2)); }
+#closeDrawer { margin-left: auto; } #defaults { margin-left: 10px; } #defaults[hidden] { display: none; } #defaults.arm { width: auto; padding: 0 12px; color: var(--amber); } .drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 12px 0 3px; }
 .dh { display: flex; justify-content: space-between; align-items: center; }
 .krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .drawer > .krow:last-child { border-bottom: 0; padding-bottom: 0; }
@@ -944,9 +945,26 @@ function promptAdmin() {
   requestAnimationFrame(() => { el.classList.add("in"); $("#admYes", el).focus(); });
 }
 function renderKeys() {
-  const box = $("#keys"); if (!box) return; box.innerHTML = "";
+  const box = $("#keys"); if (!box) return;
+  // Rebuilding on every push would close tooltips and drop keyboard focus.
+  const sig = JSON.stringify([S.settings.hotkeys, S.errors, listening, S.settings.onTopMain, S.settings.onTopTray, S.settings.adjustAll]);
+  if (box.dataset.sig !== sig) { box.dataset.sig = sig; buildKeys(box); }
+  const a = $("#auto"); a.setAttribute("aria-checked", S.autostart); $(".lbl", a).textContent = S.autostart ? "On" : "Off";
+  renderExcl();
+  const q = $("#quitclose"), qc = !!S.settings?.quitOnClose; if (q) { q.setAttribute("aria-checked", qc); $(".lbl", q).textContent = qc ? "On" : "Off"; }
+}
+function buildKeys(box) {
+  box.innerHTML = "";
   for (const [group, items] of ACTIONS) {
     const h = document.createElement("h3"); h.textContent = group; box.appendChild(h);
+    if (group === "Adjust now") {
+      const c = document.createElement("button"), all = S.settings.adjustAll !== false; c.className = "scope"; c.id = "scope"; c.classList.toggle("own", !all);
+      c.textContent = all ? "All profiles" : "This profile";
+      c.title = all ? "Adjustments by shortcut or slider stay on when a program switches the profile. Click to keep each one with its own profile."
+        : "Adjustments by shortcut or slider only change the profile you are in, and are back when you return to it. Click to take them along to every profile.";
+      c.addEventListener("click", () => { S.settings.adjustAll = !all; queueSettings(); renderKeys(); applyState(); $("#scope").focus({ focusVisible: false }); });
+      h.appendChild(c);
+    }
     for (const [id, label, top] of items) {
       const row = document.createElement("div"); row.className = "krow";
       const bad = S.errors.includes(id), val = S.settings.hotkeys[id];
@@ -966,9 +984,6 @@ function renderKeys() {
       box.appendChild(row);
     }
   }
-  const a = $("#auto"); a.setAttribute("aria-checked", S.autostart); $(".lbl", a).textContent = S.autostart ? "On" : "Off";
-  renderExcl();
-  const q = $("#quitclose"), qc = !!S.settings?.quitOnClose; if (q) { q.setAttribute("aria-checked", qc); $(".lbl", q).textContent = qc ? "On" : "Off"; }
 }
 /* Back to the default options. Shown only when something differs; a second click confirms, like deleting a profile. */
 const RESET = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
@@ -1072,7 +1087,7 @@ function mock(m) {
     window.__mock = { s: { enabled: true, active: "default", hotkeys: hk, profiles: [{ id: "default", name: "Default", linked: true, speed: "normal", b: ch(100, 65, 1200, 90, 390, 90), k: ch(6500, 3400, 1200, 90, 390, 90) }] }, offB: 0, offK: 0, preview: null, auto: false };
     const push = () => { const M = window.__mock, p = M.s.profiles.find(x => x.id === M.s.active), now = new Date(), min = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60, at = M.preview ?? min;
       const sb = valAt(toV(p.b), rel(at)), sk = valAt(toV(p.k), rel(at));
-      window.__push({ settings: JSON.parse(JSON.stringify(M.s)), rt: { offB: M.offB, offK: M.offK, b: M.s.enabled ? clamp(sb + M.offB, 10, 100) : 100, k: M.s.enabled ? clamp(sk + M.offK, 1900, 6500) : 6500, sb, sk, minute: min, preview: M.preview }, autostart: M.auto, defaults: { autostart: true, settings: { toasts: true, quitOnClose: false, clock12: false, checkUpdates: true, onTopMain: false, onTopTray: false, hotkeys: { ...hk, toggle: "ctrl+alt+End" } } }, errors: [], notice: null }); };
+      window.__push({ settings: JSON.parse(JSON.stringify(M.s)), rt: { offB: M.offB, offK: M.offK, b: M.s.enabled ? clamp(sb + M.offB, 10, 100) : 100, k: M.s.enabled ? clamp(sk + M.offK, 1900, 6500) : 6500, sb, sk, minute: min, preview: M.preview }, autostart: M.auto, defaults: { autostart: true, settings: { toasts: true, quitOnClose: false, clock12: false, checkUpdates: true, onTopMain: false, onTopTray: false, adjustAll: true, hotkeys: { ...hk, toggle: "ctrl+alt+End" } } }, errors: [], notice: null }); };
     window.__mock.push = push; setInterval(push, 1000);
   }
   const M = window.__mock, sc = () => { const p = M.s.profiles.find(x => x.id === M.s.active), at = M.preview ?? (new Date().getHours() * 60 + new Date().getMinutes()); return [valAt(toV(p.b), rel(at)), valAt(toV(p.k), rel(at))]; };

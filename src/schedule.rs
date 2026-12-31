@@ -1,6 +1,6 @@
 //! Profiles, the fade curve and settings persistence.
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 pub const B_MIN: f64 = 10.0;
@@ -119,6 +119,9 @@ pub struct Settings {
     pub on_top_tray: bool,
     /// Show a small pop-up on screen for what a shortcut did.
     pub toasts: bool,
+    /// Whether an adjustment by hand goes along when a program switches the profile, or stays with its own profile.
+    #[serde(rename = "adjustAll")]
+    pub adjust_all: bool,
     /// Programs (exe names, lower case) that turn Ember off while they run, mostly games.
     pub exclude: Vec<String>,
     pub hotkeys: BTreeMap<String, String>,
@@ -172,6 +175,7 @@ impl Default for Settings {
             on_top_main: false,
             on_top_tray: false,
             toasts: true,
+            adjust_all: true,
             exclude: vec![],
             hotkeys: default_hotkeys(),
             profiles: vec![profile("default", "Default", (100.0, 65.0), (6500.0, 3400.0), (1200.0, 90.0), (390.0, 90.0))],
@@ -271,12 +275,80 @@ pub fn save(s: &Settings) -> std::io::Result<()> {
     std::fs::rename(tmp, p)
 }
 
+/// Keeps the hand adjustments (brightness, temperature) of the profiles that are not on screen.
+#[derive(Default)]
+pub struct Parked {
+    /// The profile the adjustment on screen belongs to.
+    owner: String,
+    others: HashMap<String, (f64, f64)>,
+}
+
+impl Parked {
+    /// Called with the profile now on screen; returns the adjustment to use from here on. `shared` takes it along.
+    pub fn follow(&mut self, id: &str, shared: bool, current: (f64, f64)) -> (f64, f64) {
+        if shared {
+            self.others.clear();
+        }
+        if id == self.owner {
+            return current;
+        }
+        let left = std::mem::replace(&mut self.owner, id.into());
+        if shared {
+            return current;
+        }
+        self.others.insert(left, current);
+        self.others.remove(id).unwrap_or_default()
+    }
+
+    pub fn clear(&mut self) {
+        self.others.clear();
+    }
+
+    /// Drops what a fade that started since `prev` ends, like for the profile on screen.
+    pub fn expire(&mut self, profiles: &[Profile], prev: f64, now: f64, gap: f64) {
+        self.others.retain(|id, off| {
+            let Some(p) = profiles.iter().find(|p| p.id == *id) else { return false };
+            if p.b.fade_started(prev, now, gap) {
+                off.0 = 0.0;
+            }
+            if p.k.fade_started(prev, now, gap) {
+                off.1 = 0.0;
+            }
+            *off != (0.0, 0.0)
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn ch() -> Channel {
         Channel { day: 100.0, night: 40.0, eve_start: 1200.0, eve_dur: 60.0, mor_start: 360.0, mor_dur: 60.0 }
+    }
+
+    #[test]
+    fn adjustments_follow_or_stay_with_their_profile() {
+        let mut p = Parked::default();
+        assert_eq!(p.follow("desk", false, (0.0, 0.0)), (0.0, 0.0));
+        assert_eq!(p.follow("game", false, (-20.0, 0.0)), (0.0, 0.0));
+        assert_eq!(p.follow("desk", false, (5.0, 100.0)), (-20.0, 0.0));
+        assert_eq!(p.follow("game", false, (-20.0, 0.0)), (5.0, 100.0));
+        // Shared again: the one on screen goes along and the parked ones are forgotten.
+        assert_eq!(p.follow("desk", true, (5.0, 100.0)), (5.0, 100.0));
+        assert_eq!(p.follow("game", false, (5.0, 100.0)), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_parked_adjustment_ends_with_its_profiles_fade() {
+        let desk = profile("desk", "Desk", (100.0, 40.0), (6500.0, 3000.0), (1200.0, 60.0), (360.0, 60.0));
+        let mut p = Parked::default();
+        p.follow("desk", false, (0.0, 0.0));
+        p.follow("game", false, (-20.0, 0.0));
+        p.expire(std::slice::from_ref(&desk), 1100.0, 1101.0, 1.0);
+        assert_eq!(p.others.len(), 1);
+        p.expire(&[desk], 1199.5, 1200.5, 1.0);
+        assert!(p.others.is_empty());
     }
 
     #[test]
@@ -323,7 +395,7 @@ mod tests {
 
     #[test]
     fn sanitize_repairs_bad_files() {
-        let mut s = Settings { active: "gone".into(), profiles: vec![], hotkeys: Default::default(), enabled: true, quit_on_close: false, auto_switch: true, check_updates: true, clock12: false, on_top_main: false, on_top_tray: false, toasts: false, exclude: vec![] };
+        let mut s = Settings { active: "gone".into(), profiles: vec![], hotkeys: Default::default(), enabled: true, quit_on_close: false, auto_switch: true, check_updates: true, clock12: false, on_top_main: false, on_top_tray: false, toasts: false, adjust_all: true, exclude: vec![] };
         s.sanitize();
         assert_eq!(s.active_profile().id, s.profiles[0].id);
         assert_eq!(s.hotkeys.len(), ACTIONS.len());
