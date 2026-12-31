@@ -178,7 +178,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 412px; max-width: 100%; scrollbar-width: thin; scrollbar-color: #3a3348 transparent; z-index: 6; background: #181420; border-left: 1px solid var(--line); padding: 14px 22px 6px; overflow-y: auto; transform: translateX(104%); transition: transform .5s cubic-bezier(.2, .9, .25, 1); box-shadow: -30px 0 60px rgba(0,0,0,.4); }
 .open .scrim { opacity: 1; pointer-events: auto; } .open .drawer { transform: none; }
 .drawer h2 { font-size: 23px; font-weight: 600; } .drawer .switch { --w: 79px; --h: 32px; --k: 24px; } .drawer .switch .lbl { font-size: 15px; } .drawer .key { width: auto; min-width: 168px; padding: 3px 8px; font-size: 15px; } .drawer .chip { height: 30px; padding: 0 12px; font-size: 16px; } .drawer .chip.round { width: 30px; padding: 0; }
-.drawer .dh { margin-bottom: 6px; } .drawer h3:has(.scope) { display: flex; align-items: center; justify-content: space-between; } .scope { height: 24px; margin: -2px 0; padding: 0 11px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel2); color: var(--dim); font-size: 14px; transition: background .2s, color .2s; } .scope:hover { color: var(--text); background: #2c2639; } .scope.own { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); background: color-mix(in srgb, var(--amber) 12%, var(--panel2)); }
+.drawer .dh { margin-bottom: 6px; } .drawer h3:has(.scope) { display: flex; align-items: center; gap: 10px; } .scope { height: 24px; margin: -2px 0; padding: 0 11px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-size: 14px; transition: background .2s, color .2s; } .scope:hover { background: #2c2639; } .scope.own { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); background: color-mix(in srgb, var(--amber) 12%, var(--panel2)); }
 #closeDrawer { margin-left: auto; } #defaults { margin-left: 10px; } #defaults[hidden] { display: none; } #defaults.arm { width: auto; padding: 0 12px; color: var(--amber); } .drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 12px 0 3px; }
 .dh { display: flex; justify-content: space-between; align-items: center; }
 .krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
@@ -927,7 +927,7 @@ function renderExcl() { const n = (S.settings?.exclude || []).length, b = $("#ex
 /* ---------- shortcuts drawer ---------- */
 const ACTIONS = [
   ["Profiles", [["next", "Next profile"], ["prev", "Previous profile"], ["toggle", "Turn Ember on or off"]]],
-  ["Adjust now", [["brUp", "Brighter"], ["brDown", "Dimmer"], ["warmer", "Warmer"], ["cooler", "Cooler"], ["reset", "Back to profile"]]],
+  ["Adjust", [["brUp", "Brighter"], ["brDown", "Dimmer"], ["warmer", "Warmer"], ["cooler", "Cooler"], ["reset", "Back to profile"]]],
   ["Open", [["openMain", "Open Ember", "onTopMain"], ["openTray", "Open tray", "onTopTray"]]],
 ];
 const KEYNAMES = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", PageUp: "Page Up", PageDown: "Page Down", Equal: "=", Minus: "-", Backquote: "`", Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Space: "Space" };
@@ -957,7 +957,7 @@ function buildKeys(box) {
   box.innerHTML = "";
   for (const [group, items] of ACTIONS) {
     const h = document.createElement("h3"); h.textContent = group; box.appendChild(h);
-    if (group === "Adjust now") {
+    if (group === "Adjust") {
       const c = document.createElement("button"), all = S.settings.adjustAll !== false; c.className = "scope"; c.id = "scope"; c.classList.toggle("own", !all);
       c.textContent = all ? "All profiles" : "This profile";
       c.title = all ? "Adjustments by shortcut or slider stay on when a program switches the profile. Click to keep each one with its own profile."
