@@ -175,7 +175,7 @@ impl Default for Settings {
             on_top_main: false,
             on_top_tray: false,
             toasts: true,
-            adjust_all: true,
+            adjust_all: false,
             exclude: vec![],
             hotkeys: default_hotkeys(),
             profiles: vec![profile("default", "Default", (100.0, 65.0), (6500.0, 3400.0), (1200.0, 90.0), (390.0, 90.0))],

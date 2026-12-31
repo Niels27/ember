@@ -178,7 +178,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 412px; max-width: 100%; scrollbar-width: thin; scrollbar-color: #3a3348 transparent; z-index: 6; background: #181420; border-left: 1px solid var(--line); padding: 14px 22px 6px; overflow-y: auto; transform: translateX(104%); transition: transform .5s cubic-bezier(.2, .9, .25, 1); box-shadow: -30px 0 60px rgba(0,0,0,.4); }
 .open .scrim { opacity: 1; pointer-events: auto; } .open .drawer { transform: none; }
 .drawer h2 { font-size: 23px; font-weight: 600; } .drawer .switch { --w: 79px; --h: 32px; --k: 24px; } .drawer .switch .lbl { font-size: 15px; } .drawer .key { width: auto; min-width: 168px; padding: 3px 8px; font-size: 15px; } .drawer .chip { height: 30px; padding: 0 12px; font-size: 16px; } .drawer .chip.round { width: 30px; padding: 0; }
-.drawer .dh { margin-bottom: 6px; } .drawer h3:has(.scope) { display: flex; align-items: center; gap: 34px; } .scope { height: 24px; margin: -2px 0; padding: 0 11px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-size: 14px; transition: background .2s, color .2s; } .scope:hover { background: #2c2639; } .scope.own { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); background: color-mix(in srgb, var(--amber) 12%, var(--panel2)); }
+.drawer .dh { margin-bottom: 6px; } .drawer h3:has(.scope) { display: flex; align-items: center; gap: 34px; } .scope { height: 24px; margin: -2px 0; padding: 0 11px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-size: 14px; transition: background .2s, color .2s; } .scope:hover { background: #2c2639; } .scope.all { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); background: color-mix(in srgb, var(--amber) 12%, var(--panel2)); }
 #closeDrawer { margin-left: auto; } #defaults { margin-left: 10px; } #defaults[hidden] { display: none; } #defaults.arm { width: auto; padding: 0 12px; color: var(--amber); } .drawer h3 { font-size: 16px; color: var(--faint); font-weight: 500; margin: 12px 0 3px; }
 .dh { display: flex; justify-content: space-between; align-items: center; }
 .krow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
@@ -369,7 +369,7 @@ function valAt(v, t) {
 let S = { settings: null, rt: { b: 100, k: 6500, sb: 100, sk: 6500, offB: 0, offK: 0, minute: 720, preview: null }, autostart: false, errors: [] };
 const send = m => window.ipc ? window.ipc.postMessage(JSON.stringify(m)) : mock(m);
 let lastEdit = -1e9, lastTouch = -1e9, sendQueued = false;
-const queueSettings = () => { lastEdit = performance.now(); if (sendQueued) return; sendQueued = true; requestAnimationFrame(() => { sendQueued = false; send({ t: "settings", v: S.settings }); }); };
+const queueSettings = () => { lastEdit = performance.now(); if (sendQueued) return; sendQueued = true; setTimeout(() => { sendQueued = false; send({ t: "settings", v: S.settings }); }, 16); };   // not an animation frame: a covered window gets none, and the edit would be lost
 /* The profile on screen: the one a program switched to, otherwise the one picked. Edits go to it too. */
 const shownId = () => (S.rt?.auto && !S.rt.excluded ? S.rt.effective : S.settings.active);
 const profile = () => S.settings.profiles.find(p => p.id === shownId()) || S.settings.profiles.find(p => p.id === S.settings.active) || S.settings.profiles[0];
@@ -958,8 +958,8 @@ function buildKeys(box) {
   for (const [group, items] of ACTIONS) {
     const h = document.createElement("h3"); h.textContent = group; box.appendChild(h);
     if (group === "Adjust") {
-      const c = document.createElement("button"), all = S.settings.adjustAll !== false; c.className = "scope"; c.id = "scope"; c.classList.toggle("own", !all);
-      c.textContent = all ? "All profiles" : "This profile";
+      const c = document.createElement("button"), all = !!S.settings.adjustAll; c.className = "scope"; c.id = "scope"; c.classList.toggle("all", all);
+      c.textContent = all ? "All profiles" : "Current profile";
       c.title = all ? "Adjustments by shortcut or slider stay on when a program switches the profile. Click to keep each one with its own profile."
         : "Adjustments by shortcut or slider only change the profile you are in, and are back when you return to it. Click to take them along to every profile.";
       c.addEventListener("click", () => { S.settings.adjustAll = !all; queueSettings(); renderKeys(); applyState(); $("#scope").focus({ focusVisible: false }); });
@@ -1087,7 +1087,7 @@ function mock(m) {
     window.__mock = { s: { enabled: true, active: "default", hotkeys: hk, profiles: [{ id: "default", name: "Default", linked: true, speed: "normal", b: ch(100, 65, 1200, 90, 390, 90), k: ch(6500, 3400, 1200, 90, 390, 90) }] }, offB: 0, offK: 0, preview: null, auto: false };
     const push = () => { const M = window.__mock, p = M.s.profiles.find(x => x.id === M.s.active), now = new Date(), min = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60, at = M.preview ?? min;
       const sb = valAt(toV(p.b), rel(at)), sk = valAt(toV(p.k), rel(at));
-      window.__push({ settings: JSON.parse(JSON.stringify(M.s)), rt: { offB: M.offB, offK: M.offK, b: M.s.enabled ? clamp(sb + M.offB, 10, 100) : 100, k: M.s.enabled ? clamp(sk + M.offK, 1900, 6500) : 6500, sb, sk, minute: min, preview: M.preview }, autostart: M.auto, defaults: { autostart: true, settings: { toasts: true, quitOnClose: false, clock12: false, checkUpdates: true, onTopMain: false, onTopTray: false, adjustAll: true, hotkeys: { ...hk, toggle: "ctrl+alt+End" } } }, errors: [], notice: null }); };
+      window.__push({ settings: JSON.parse(JSON.stringify(M.s)), rt: { offB: M.offB, offK: M.offK, b: M.s.enabled ? clamp(sb + M.offB, 10, 100) : 100, k: M.s.enabled ? clamp(sk + M.offK, 1900, 6500) : 6500, sb, sk, minute: min, preview: M.preview }, autostart: M.auto, defaults: { autostart: true, settings: { toasts: true, quitOnClose: false, clock12: false, checkUpdates: true, onTopMain: false, onTopTray: false, adjustAll: false, hotkeys: { ...hk, toggle: "ctrl+alt+End" } } }, errors: [], notice: null }); };
     window.__mock.push = push; setInterval(push, 1000);
   }
   const M = window.__mock, sc = () => { const p = M.s.profiles.find(x => x.id === M.s.active), at = M.preview ?? (new Date().getHours() * 60 + new Date().getMinutes()); return [valAt(toV(p.b), rel(at)), valAt(toV(p.k), rel(at))]; };
